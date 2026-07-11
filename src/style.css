@@ -609,13 +609,45 @@ body {
 .slide ul,
 .slide ol {
   padding-left: 1.4em;
+  /* html2canvas 系は ::marker を描けず、書き出しで小さな灰色「・」に劣化する。
+     list-style:none + li::before の古典的な outside 疑似マーカー方式に統一し、
+     画面の見た目(色・ネストでの形の切替)はそのままにラスタ書き出しにも乗るようにする。 */
+  list-style: none;
 }
 
 .slide li + li {
   margin-top: 0.35em;
 }
 
-.slide li::marker {
+/* 箇条書き。ブラウザ既定の disc/circle/square のネスト切替を再現する。
+   .toc(目次)・.timeline-track(年表)は独自の採番・::before(レール線)を持つ専用リストなので、
+   ここでは触れない(:not で除外)。 */
+.slide ul:not(.toc, .timeline-track) > li::before {
+  content: '\2022'; /* ● disc相当(1段目) */
+  display: inline-block;
+  width: 1.4em;
+  margin-left: -1.4em;
+  color: var(--accent);
+}
+.slide ul:not(.toc, .timeline-track) ul > li::before {
+  content: '\25E6'; /* ◦ circle相当(2段目) */
+}
+.slide ul:not(.toc, .timeline-track) ul ul > li::before {
+  content: '\25AA'; /* ▪ square相当(3段目以降) */
+}
+
+/* 番号付き。counter で連番を作る(ネストした ol は要素ごとに新しいスコープでリセットされる)。 */
+.slide ol:not(.toc, .timeline-track) {
+  counter-reset: li;
+}
+.slide ol:not(.toc, .timeline-track) > li {
+  counter-increment: li;
+}
+.slide ol:not(.toc, .timeline-track) > li::before {
+  content: counter(li) '.';
+  display: inline-block;
+  width: 1.4em;
+  margin-left: -1.4em;
   color: var(--accent);
 }
 
