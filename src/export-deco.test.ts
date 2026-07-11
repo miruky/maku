@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cornerKeywordToAngle,
   parseRepeatingLinearLayer,
   parseRepeatingRadialLayer,
   parseSimpleLinearLayer,
@@ -88,6 +89,18 @@ describe('parseSimpleRadialLayer', () => {
 
   it('停止が1つ以下は非対応(null)', () => {
     expect(parseSimpleRadialLayer('radial-gradient(circle 100px at 50% 50%, red)')).toBeNull();
+  });
+
+  it('blocks deco 実測相当: "circle" キーワード省略の単一半径(<r>px at …)も解析できる'
+    + '(Chromium は circle <r>px を computed value で <r>px だけに正規化することがある)', () => {
+    const layer = 'radial-gradient(79.7513px at 100% 0%, rgb(1, 2, 3) 0px, rgb(1, 2, 3) 79.0476px, '
+      + 'transparent 79.7513px)';
+    const r = parseSimpleRadialLayer(layer);
+    expect(r).not.toBeNull();
+    expect(r!.rx).toBeCloseTo(79.7513);
+    expect(r!.ry).toBeCloseTo(79.7513);
+    expect(r!.cx).toBeCloseTo(1);
+    expect(r!.cy).toBeCloseTo(0);
   });
 });
 
@@ -181,6 +194,66 @@ describe('parseSimpleLinearLayer', () => {
     // 帯はグラデーション線の終端寄りの狭い区間(~94%〜97%)に収まり、全面には広がらない。
     expect(r!.stops[1]!.pos).toBeGreaterThan(0.9);
     expect(r!.stops[3]!.pos).toBeLessThan(1);
+  });
+
+  it('corner/blocks deco 実測相当: 角度省略(2つの同色停止)は既定の180degとして解析できる'
+    + '(Chromium は linear-gradient(color, color) から既定方向の "to bottom" を省略して'
+    + '出力する。2つの停止が同色なので向きに関わらず単色矩形になる)', () => {
+    const r = parseSimpleLinearLayer('linear-gradient(rgb(51, 94, 153), rgb(51, 94, 153))');
+    expect(r).not.toBeNull();
+    expect(r!.angleDeg).toBeCloseTo(180);
+    expect(r!.stops).toEqual([
+      { color: 'rgb(51, 94, 153)', pos: 0 },
+      { color: 'rgb(51, 94, 153)', pos: 1 },
+    ]);
+  });
+
+  it('blocks deco 実測相当: box を渡すと "to right top" 等のコーナー方向キーワードを解析できる', () => {
+    // 正方形の箱(60.9863×60.9863)なので "to right top" は45degと等価。
+    const layer = 'linear-gradient(to right top, rgb(200, 210, 225) 49.6%, rgba(0, 0, 0, 0) 50%)';
+    const r = parseSimpleLinearLayer(layer, { w: 60.9863, h: 60.9863 });
+    expect(r).not.toBeNull();
+    expect(r!.angleDeg).toBeCloseTo(45, 4);
+    expect(r!.stops).toHaveLength(2);
+  });
+
+  it('"to right" 等のキーワード方向は box 省略時は非対応のまま(null、退行させない)', () => {
+    expect(parseSimpleLinearLayer('linear-gradient(to right top, red 0%, blue 100%)')).toBeNull();
+  });
+});
+
+describe('cornerKeywordToAngle', () => {
+  it('単純な四方向は固定角を返す', () => {
+    expect(cornerKeywordToAngle('to top', 100, 100)).toBeCloseTo(0);
+    expect(cornerKeywordToAngle('to right', 100, 100)).toBeCloseTo(90);
+    expect(cornerKeywordToAngle('to bottom', 100, 100)).toBeCloseTo(180);
+    expect(cornerKeywordToAngle('to left', 100, 100)).toBeCloseTo(270);
+  });
+
+  it('正方形の箱ではコーナー方向は45/135/225/315degになる', () => {
+    expect(cornerKeywordToAngle('to top right', 100, 100)).toBeCloseTo(45);
+    expect(cornerKeywordToAngle('to right top', 100, 100)).toBeCloseTo(45);
+    expect(cornerKeywordToAngle('to bottom right', 100, 100)).toBeCloseTo(135);
+    expect(cornerKeywordToAngle('to bottom left', 100, 100)).toBeCloseTo(225);
+    expect(cornerKeywordToAngle('to top left', 100, 100)).toBeCloseTo(315);
+  });
+
+  it('縦横比に応じて角度が変わる(正方形以外)', () => {
+    // 横長の箱では "to top right" は45degより大きくなる(横方向の辺が長く、コーナーへの
+    // 直線がより「右(90deg)」寄りになるため)。
+    const a = cornerKeywordToAngle('to top right', 200, 100)!;
+    expect(a).toBeGreaterThan(45);
+    expect(a).toBeLessThan(90);
+  });
+
+  it('top+bottom 等の矛盾する組み合わせ・3語以上は非対応(null)', () => {
+    expect(cornerKeywordToAngle('to top bottom', 100, 100)).toBeNull();
+    expect(cornerKeywordToAngle('to top right bottom', 100, 100)).toBeNull();
+    expect(cornerKeywordToAngle('to', 100, 100)).toBeNull();
+  });
+
+  it('"to" で始まらない文字列は非対応(null)', () => {
+    expect(cornerKeywordToAngle('top right', 100, 100)).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 import { deckRatio, type Deck } from './deck';
-import { bakeDecoGradients } from './export-deco';
+import { bakeDecoGradients, bakeDecoPseudoBackground } from './export-deco';
 import { fitSlideBody } from './fit';
 import { escapeHtml } from './markdown';
 import { typesetMermaid } from './mermaid';
@@ -224,7 +224,12 @@ async function renderSlideCanvas(
   // grid レイアウトの列崩れ対策(cq単位/属性セレクタ由来の解決を確定値へ焼き込む)。
   freezeGridTemplates(root);
   // deco 背景の巨大楕円 radial-gradient 対策(html2canvas-pro のcanvas pattern位置ずれを回避)。
-  if (slide instanceof HTMLElement && slide.dataset.deco) bakeDecoGradients(slide, W, H);
+  if (slide instanceof HTMLElement && slide.dataset.deco) {
+    bakeDecoGradients(slide, W, H);
+    // glass 等、::before 疑似要素に background-image を持つ deco 用(パネルの光沢グラデ)。
+    bakeDecoPseudoBackground(slide, '::before', W, H);
+    bakeDecoPseudoBackground(slide, '::after', W, H);
+  }
   try {
     return await html2canvas(root, {
       useCORS: true,
