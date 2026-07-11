@@ -2327,6 +2327,12 @@ function dedupeSlideIds(): boolean {
   snapshot();
 }
 
+// 初回描画(rebuild/presenter.go)はフォント読み込み完了を待たずに fitSlideBody を呼ぶため、
+// 明朝体や KaTeX 等のフォント確定前だと本文の実測サイズがわずかに違い、縮小率を誤ったまま
+// (=本文が数%ずれた stale fit)になることがある。document.fonts.ready 後に一度だけ、
+// その時点で表示中のスライドへ再フィットし直す(書き出し側の fitSlideBody 呼び出しと基準を揃える)。
+void document.fonts.ready.then(() => presenter.refit());
+
 // ── ナビ ──
 $('next').addEventListener('click', () => {
   nav(() => presenter.next());
