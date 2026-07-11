@@ -15,8 +15,16 @@
 //
 // 対応するのは「background-size が auto(=要素全体に一度だけフィットする単純な背景)」かつ
 // 単純な形の radial-gradient/linear-gradient だけ(cq単位はすべて getComputedStyle 時点で
-// px/% に解決済み)。解析できないレイヤー(repeating-*・url()・calc() を含む停止位置等)は
-// 元の文字列のまま残す(=退行させない。安全側に倒す)。
+// px/% に解決済み)。解析できないレイヤー(repeating-*・url() 等)は元の文字列のまま残す
+// (=退行させない。安全側に倒す)。
+//
+// 3) html2canvas-pro は linear-gradient の停止位置が calc(<pct>% ± <px>px)(ribbon deco の
+//    calc(100% - 16.6cqh) が cqh→px 解決された後の形)だと誤解釈し、本来コーナーに収まる
+//    細い帯がスライド全面に広がる形で描画される。停止位置の百分率は「グラデーション線の
+//    全長(CSS Images 仕様: |W·sinθ|+|H·cosθ|)」を基準にした割合なので、この全長さえ
+//    求まれば calc() も普通の % と同様に 0..1 の割合へ評価できる。linear 用の解析関数に
+//    要素の実寸(w/h)を渡した時だけ、この評価をしてベイク対象にする(渡さなければ従来通り
+//    % のみ対応で安全側)。
 
 export interface RadialStop {
   color: string;
@@ -76,8 +84,31 @@ function splitColorAndPositions(stop: string): [string, string[]] {
     i = color.length;
   }
   const rest = s.slice(i).trim();
-  const positions = rest.length ? rest.split(/\s+/) : [];
+  const positions = rest.length ? splitPositionTokens(rest) : [];
   return [color, positions];
+}
+
+// 位置トークン列を空白で分割する(括弧の中の空白では分割しない)。
+// calc(100% - 155.04px) のような calc() 停止位置は内部にスペースを含むため、
+// 単純な /\s+/ 分割だと "calc(100%" "-" "155.04px)" のように誤って割れてしまう。
+function splitPositionTokens(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of s) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (/\s/.test(ch) && depth === 0) {
+      if (cur) {
+        out.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
 }
 
 // 位置トークン("62%" / "16.85px" / "0")を rx を基準にした 0..1 の割合へ変換する(radial 用)。
@@ -99,6 +130,30 @@ function parsePercentOnlyToFraction(tok: string): number | null {
   return tok === '0' ? 0 : null;
 }
 
+// "calc(<pct>% ± <px>px)" 形の停止位置(例: ribbon の calc(100% - 16.6cqh) が
+// getComputedStyle 時点で cqh→px 解決された結果)を、gradient 線の全長(lineLenPx)を
+// 基準にした 0..1 の割合へ変換する。lineLenPx が不明(non-linear 呼び出し等)なら常に null。
+function parseCalcPercentPxToFraction(tok: string, lineLenPx: number | null): number | null {
+  if (lineLenPx === null || !(lineLenPx > 0)) return null;
+  const m = /^calc\(\s*(-?[\d.]+)%\s*([+-])\s*([\d.]+)px\s*\)$/.exec(tok.trim());
+  if (!m) return null;
+  const pctFrac = Number(m[1]) / 100;
+  const sign = m[2] === '+' ? 1 : -1;
+  const pxFrac = Number(m[3]) / lineLenPx;
+  return pctFrac + sign * pxFrac;
+}
+
+// 生の px 停止位置(calc() を介さない単純な <length>。ribbon の "transparent 0"(=0px に
+// 正規化される)や、複数位置ハードストップを1ストップずつへ展開した際に現れる)を、
+// gradient 線の全長(lineLenPx)基準の割合へ変換する。lineLenPx が不明なら常に null
+// (box 省略時は従来どおり px 停止は非対応のまま、安全側に倒す)。
+function parseLinearPxToFraction(tok: string, lineLenPx: number | null): number | null {
+  if (lineLenPx === null || !(lineLenPx > 0)) return null;
+  const m = /^(-?[\d.]+)px$/.exec(tok.trim());
+  if (!m) return null;
+  return Number(m[1]) / lineLenPx;
+}
+
 // stop文字列群から RadialStop[] を組み立てる。位置省略は先頭(=0)・末尾(=1)のみ許容し、
 // 中間の省略(CSSの自動等分配置)は非対応として諦める(null)。
 function buildStops(stopStrs: string[], toFraction: (tok: string) => number | null): RadialStop[] | null {
@@ -116,6 +171,30 @@ function buildStops(stopStrs: string[], toFraction: (tok: string) => number | nu
       const p = toFraction(t);
       if (p === null) return null;
       out.push({ color, pos: p });
+    }
+  }
+  return out.length >= 2 ? out : null;
+}
+
+// 絶対 px 位置を持つストップ("色 <N>px" の繰り返し)。repeating-*-gradient や、
+// 要素全体より小さいタイル(background-size 明示 + repeat)の下地に使う
+// (これらは cqh 由来の px のみで書かれ、% との混在は無い)。
+export interface RepeatStop {
+  color: string;
+  posPx: number;
+}
+
+// stop 文字列群から、位置がすべて px の RepeatStop[] を組み立てる。位置省略・px以外の
+// 単位・2つを超える位置指定は非対応(null、安全側に倒す)。
+function buildAbsolutePxStops(stopStrs: string[]): RepeatStop[] | null {
+  const out: RepeatStop[] = [];
+  for (const s of stopStrs) {
+    const [color, posToks] = splitColorAndPositions(s);
+    if (posToks.length === 0 || posToks.length > 2) return null;
+    for (const t of posToks) {
+      const m = /^(-?[\d.]+)px$/.exec(t.trim());
+      if (!m) return null;
+      out.push({ color, posPx: Number(m[1]) });
     }
   }
   return out.length >= 2 ? out : null;
@@ -158,16 +237,93 @@ export function parseSimpleRadialLayer(layer: string): SimpleRadialLayer | null 
   return { rx, ry, cx, cy, stops };
 }
 
+export interface SimpleRepeatingRadialLayer {
+  cx: number; // 0..1(要素幅に対する中心位置の割合)
+  cy: number; // 0..1(要素高さに対する中心位置の割合)
+  stops: RepeatStop[]; // 1周期分の絶対px位置(グラデーション円の中心からの半径)
+}
+
+// 単一の background-image レイヤー文字列("repeating-radial-gradient(…)")を解析する純関数。
+// 対応する形: repeating-radial-gradient(circle [<r>px] at <x>% <y>%, stop, stop, …)。
+// rings deco の同心円(repeating-radial-gradient(circle at 103% 44%, color 0px, color 1.4px,
+// transparent 1.4px, transparent 31px))相当。停止位置はすべて px のみ対応
+// (repeating-* の停止は cqh 由来の px のみで書かれているため。% 混在・ellipse は非対応=null)。
+export function parseRepeatingRadialLayer(layer: string): SimpleRepeatingRadialLayer | null {
+  const trimmed = layer.trim();
+  const m = /^repeating-radial-gradient\((.*)\)$/s.exec(trimmed);
+  if (!m) return null;
+  const args = splitTopLevel(m[1]!);
+  if (args.length < 3) return null;
+  const head = args[0]!.trim();
+  const hm = /^circle(?:\s+[\d.]+px)?\s+at\s+(-?[\d.]+)%\s+(-?[\d.]+)%$/.exec(head);
+  if (!hm) return null;
+  const cx = Number(hm[1]) / 100;
+  const cy = Number(hm[2]) / 100;
+  const stops = buildAbsolutePxStops(args.slice(1));
+  if (!stops) return null;
+  return { cx, cy, stops };
+}
+
+export interface SimpleTileRadialLayer {
+  cx: number; // 0..1(タイル幅に対する中心位置の割合。at 省略時は既定の 0.5)
+  cy: number; // 0..1(タイル高さに対する中心位置の割合。at 省略時は既定の 0.5)
+  stops: RepeatStop[]; // 絶対px位置(中心からの半径)
+}
+
+// 単一の background-image レイヤー文字列("radial-gradient(…)")を、要素全体より小さい
+// タイル(background-size 明示 + background-repeat: repeat/-x/-y)の下地として解析する純関数。
+// dots deco のドット(radial-gradient(circle, color 2px, transparent 2.6px)。at 省略=中央)、
+// seigaiha deco の扇(radial-gradient(33px at 50% 100%, …多段ハードストップ…)。
+// 半径そのものは px 停止から自明なので size 部分の数値は無視してよい。
+export function parseTileRadialLayer(layer: string): SimpleTileRadialLayer | null {
+  const trimmed = layer.trim();
+  const m = /^radial-gradient\((.*)\)$/s.exec(trimmed);
+  if (!m) return null;
+  const args = splitTopLevel(m[1]!);
+  if (args.length < 3) return null;
+  const head = args[0]!.trim();
+  const atIdx = head.search(/\bat\b/);
+  let cx = 0.5;
+  let cy = 0.5;
+  let shapePart = head;
+  if (atIdx >= 0) {
+    shapePart = head.slice(0, atIdx).trim();
+    const posPart = head.slice(atIdx + 2).trim();
+    const pm = /^(-?[\d.]+)%\s+(-?[\d.]+)%$/.exec(posPart);
+    if (!pm) return null;
+    cx = Number(pm[1]) / 100;
+    cy = Number(pm[2]) / 100;
+  }
+  if (!/^circle(\s+[\d.]+px)?$/.test(shapePart) && !/^[\d.]+px$/.test(shapePart)) return null;
+  const stops = buildAbsolutePxStops(args.slice(1));
+  if (!stops) return null;
+  return { cx, cy, stops };
+}
+
 export interface SimpleLinearLayer {
   angleDeg: number; // CSS の角度規約(0deg = 上向き、時計回り)
   stops: RadialStop[];
 }
 
+// CSS の角度規約(0deg=上向き、時計回り)から、W×H の箱をちょうど覆うグラデーション線の
+// 全長を求める(CSS Images 仕様の標準公式: |W·sinθ| + |H·cosθ|)。
+// linear-gradient の stop 位置の 100% はこの全長を基準にした割合として定義される。
+function linearGradientLineLength(angleDeg: number, w: number, h: number): number {
+  const a = (angleDeg * Math.PI) / 180;
+  return Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a));
+}
+
 // 単一の background-image レイヤー文字列("linear-gradient(…)")を解析する純関数。
-// 対応する形: linear-gradient(<角度>deg, stop, stop, …) で、各 stop の位置は % のみ
-// (px/calc() 混在の停止位置は非対応。deco の cqw/cqh 由来レイヤーは % のみで書かれている)。
-// "to right" 等のキーワード方向・calc() を含む停止・repeating- は null(非対応、元のまま残す)。
-export function parseSimpleLinearLayer(layer: string): SimpleLinearLayer | null {
+// 対応する形: linear-gradient(<角度>deg, stop, stop, …) で、各 stop の位置は
+// % か calc(<pct>% ± <px>px)(ribbon の calc(100% - 16.6cqh) 相当。box を渡した時のみ対応)。
+// box(要素の実寸 w/h)を渡すと、calc() 停止位置をグラデーション線の全長基準で評価できる
+// (html2canvas-pro は calc(%±px) 混在の停止位置を誤解釈するため、そこだけ自前で評価してベイクする)。
+// box 省略時は従来どおり % のみ対応(calc() は非対応=null)。
+// "to right" 等のキーワード方向・repeating- は非対応(null、元のまま残す)。
+export function parseSimpleLinearLayer(
+  layer: string,
+  box?: { w: number; h: number },
+): SimpleLinearLayer | null {
   const trimmed = layer.trim();
   const m = /^linear-gradient\((.*)\)$/s.exec(trimmed);
   if (!m) return null;
@@ -176,7 +332,37 @@ export function parseSimpleLinearLayer(layer: string): SimpleLinearLayer | null 
   const angleMatch = /^(-?[\d.]+)deg$/.exec(args[0]!.trim());
   if (!angleMatch) return null;
   const angleDeg = Number(angleMatch[1]);
-  const stops = buildStops(args.slice(1), parsePercentOnlyToFraction);
+  const lineLenPx = box ? linearGradientLineLength(angleDeg, box.w, box.h) : null;
+  const stops = buildStops(
+    args.slice(1),
+    (tok) =>
+      parsePercentOnlyToFraction(tok) ??
+      parseCalcPercentPxToFraction(tok, lineLenPx) ??
+      parseLinearPxToFraction(tok, lineLenPx),
+  );
+  if (!stops) return null;
+  return { angleDeg, stops };
+}
+
+export interface SimpleRepeatingLinearLayer {
+  angleDeg: number; // CSS の角度規約(0deg = 上向き、時計回り)
+  stops: RepeatStop[]; // 1周期分の絶対px位置
+}
+
+// 単一の background-image レイヤー文字列("repeating-linear-gradient(…)")を解析する純関数。
+// 対応する形: repeating-linear-gradient(<角度>deg, stop, stop, …) で、各 stop の位置は px のみ
+// (grid deco の方眼線(repeating-linear-gradient(0deg, color 0px, color 0.66px,
+// transparent 0.66px, transparent 34px))相当。% 混在は非対応=null)。
+export function parseRepeatingLinearLayer(layer: string): SimpleRepeatingLinearLayer | null {
+  const trimmed = layer.trim();
+  const m = /^repeating-linear-gradient\((.*)\)$/s.exec(trimmed);
+  if (!m) return null;
+  const args = splitTopLevel(m[1]!);
+  if (args.length < 3) return null;
+  const angleMatch = /^(-?[\d.]+)deg$/.exec(args[0]!.trim());
+  if (!angleMatch) return null;
+  const angleDeg = Number(angleMatch[1]);
+  const stops = buildAbsolutePxStops(args.slice(1));
   if (!stops) return null;
   return { angleDeg, stops };
 }
@@ -273,13 +459,84 @@ export function paintSimpleRadialLayer(
   ctx.restore();
 }
 
+// RepeatStop[](1周期分、絶対px位置)を、maxLenPx まで周期的に複製した RadialStop[]
+// (0..maxLenPx を 0..1 に正規化した割合)へ展開する(repeating-linear/radial 共通)。
+// html2canvas-pro は repeating-*-gradient 自体を正しく描けない(既知バグ)ため、
+// CanvasGradient の通常の(非repeating)ストップ列へ変換してから自前で塗る。
+function tileRepeatStops(baseStops: RepeatStop[], maxLenPx: number): RadialStop[] {
+  const first = baseStops[0]!.posPx;
+  const period = baseStops[baseStops.length - 1]!.posPx - first;
+  const rel = baseStops.map((s) => ({ color: s.color, posPx: s.posPx - first }));
+  const safeLen = Math.max(maxLenPx, 1);
+  if (!(period > 0)) {
+    return rel.map((s) => ({ color: s.color, pos: Math.min(1, Math.max(0, s.posPx / safeLen)) }));
+  }
+  const reps = Math.max(1, Math.ceil(safeLen / period) + 1);
+  const out: RadialStop[] = [];
+  for (let k = 0; k <= reps; k += 1) {
+    for (const s of rel) {
+      out.push({ color: s.color, pos: Math.min(1, (k * period + s.posPx) / safeLen) });
+    }
+  }
+  return out;
+}
+
+// repeating-radial-gradient を自前 Canvas で焼く。中心から可視領域の最遠点(4隅のいずれか)
+// までの距離を外側半径として、1周期分のストップを周期的に複製して塗る
+// (html2canvas-pro は repeating-radial-gradient 自体を描けず、rings の同心円が消えるため)。
+export function paintRepeatingRadialLayer(
+  ctx: CanvasRenderingContext2D,
+  layer: SimpleRepeatingRadialLayer,
+  w: number,
+  h: number,
+): void {
+  const { cx, cy, stops } = layer;
+  const centerX = cx * w;
+  const centerY = cy * h;
+  const corners: [number, number][] = [
+    [0, 0],
+    [w, 0],
+    [0, h],
+    [w, h],
+  ];
+  let maxR = 0;
+  for (const [x, y] of corners) maxR = Math.max(maxR, Math.hypot(x - centerX, y - centerY));
+  if (!(maxR > 0)) return;
+  const grad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, maxR);
+  addPremultipliedStops(grad, tileRepeatStops(stops, maxR));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+}
+
+// 要素全体より小さいタイル(dots のドット・seigaiha の扇)を1枚分だけオフスクリーンに描く。
+// タイル寸法基準の中心(cx,cy)から、最終ストップの絶対px位置をそのまま外側半径として使う
+// (repeating ではなく、タイル1枚に収まる有限のストップ列のため周期複製は不要)。
+export function paintTileRadialLayer(
+  ctx: CanvasRenderingContext2D,
+  layer: SimpleTileRadialLayer,
+  tileW: number,
+  tileH: number,
+): void {
+  const { cx, cy, stops } = layer;
+  const outerR = stops[stops.length - 1]!.posPx;
+  if (!(outerR > 0)) return;
+  const grad = ctx.createRadialGradient(cx * tileW, cy * tileH, 0, cx * tileW, cy * tileH, outerR);
+  addPremultipliedStops(
+    grad,
+    stops.map((s) => ({ color: s.color, pos: Math.min(1, Math.max(0, s.posPx / outerR)) })),
+  );
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, tileW, tileH);
+}
+
 // CSS の角度規約(0deg=上向き、時計回り)から、W×H の箱をちょうど覆うグラデーション線の
-// 両端点を求める(CSS Images 仕様の標準公式: 半対角長 = |W·sinθ| + |H·cosθ| の半分)。
+// 両端点を求める(CSS Images 仕様の標準公式: 半対角長 = |W·sinθ| + |H·cosθ| の半分。
+// 全長そのものは linearGradientLineLength と共通の式で、calc(%±px) 停止の解決にも使う)。
 function linearGradientEndpoints(angleDeg: number, w: number, h: number): [number, number, number, number] {
   const a = (angleDeg * Math.PI) / 180;
   const dx = Math.sin(a);
   const dy = -Math.cos(a);
-  const halfLen = (Math.abs(w * dx) + Math.abs(h * dy)) / 2;
+  const halfLen = linearGradientLineLength(angleDeg, w, h) / 2;
   const cx = w / 2;
   const cy = h / 2;
   return [cx - dx * halfLen, cy - dy * halfLen, cx + dx * halfLen, cy + dy * halfLen];
@@ -300,11 +557,105 @@ export function paintSimpleLinearLayer(
   ctx.fillRect(0, 0, w, h);
 }
 
-// 要素の background-image のうち、background-size が auto(=要素全体に一度だけフィットする
-// 単純な背景)かつ単純な radial-gradient/linear-gradient として解析できるレイヤーだけを、
-// ネイティブ Canvas でラスタ化した画像(data: URL)に差し替える。
-// 解析できない・対象外のレイヤー(repeating-*・url()・calc() を含む停止位置等)は元のまま残す。
-// 何も置き換えなかった場合は要素に一切手を加えない。
+// repeating-linear-gradient を自前 Canvas で焼く。グラデーション線の全長ぶん、
+// 1周期分のストップを周期的に複製して塗る(html2canvas-pro は repeating-linear-gradient
+// 自体を描けず、grid の方眼線が消えるため)。
+export function paintRepeatingLinearLayer(
+  ctx: CanvasRenderingContext2D,
+  layer: SimpleRepeatingLinearLayer,
+  w: number,
+  h: number,
+): void {
+  const lineLen = linearGradientLineLength(layer.angleDeg, w, h);
+  if (!(lineLen > 0)) return;
+  const [x0, y0, x1, y1] = linearGradientEndpoints(layer.angleDeg, w, h);
+  const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+  addPremultipliedStops(grad, tileRepeatStops(layer.stops, lineLen));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+}
+
+// background-position の1成分("<len>px" / "<pct>%" / "calc(<pct>% ± <len>px)")を、
+// コンテナ寸法(containerSize)とタイル寸法(tileSize)から実際のオフセット(px)へ解決する
+// (CSS の定義通り: <pct>% は (containerSize-tileSize)*pct/100 に解決される)。
+// キーワード(left/right/center 等)は実際の deco では使われないため非対応(null、安全側に倒す)。
+function resolveBgPositionComponent(tok: string, containerSize: number, tileSize: number): number | null {
+  const s = tok.trim();
+  const pxM = /^(-?[\d.]+)px$/.exec(s);
+  if (pxM) return Number(pxM[1]);
+  const pctM = /^(-?[\d.]+)%$/.exec(s);
+  if (pctM) return ((containerSize - tileSize) * Number(pctM[1])) / 100;
+  const calcM = /^calc\(\s*(-?[\d.]+)%\s*([+-])\s*([\d.]+)px\s*\)$/.exec(s);
+  if (calcM) {
+    const base = ((containerSize - tileSize) * Number(calcM[1])) / 100;
+    const sign = calcM[2] === '+' ? 1 : -1;
+    return base + sign * Number(calcM[3]);
+  }
+  return s === '0' ? 0 : null;
+}
+
+// background-size の1レイヤー分("<w>px <h>px")をタイル寸法へ解析する。
+// auto・cover/contain・% 混在等は非対応(null。呼び出し側で auto は別経路のため実際には来ない)。
+function parseTileSize(sizeStr: string): { w: number; h: number } | null {
+  const m = /^(-?[\d.]+)px\s+(-?[\d.]+)px$/.exec(sizeStr.trim());
+  if (!m) return null;
+  return { w: Number(m[1]), h: Number(m[2]) };
+}
+
+// タイル radial-gradient レイヤー(dots のドット・seigaiha の扇)を、要素全体を覆う
+// 1枚の PNG(data: URL)へベイクする。まずタイル1枚分だけ小さい canvas に描き、
+// それをこちら側の CanvasPattern(ctx.createPattern)で W×H 全体へ自前で敷き詰める
+// (html2canvas-pro 自身の CanvasPattern 経路には一切乗せない。既知バグ: 大きい半径で
+// パターンの中心がずれる/タイルの敷き詰めが崩れる)。background-position は
+// タイルの位置合わせ(位相)としてそのまま反映する。解決できなければ null(安全側)。
+function bakeTileRadialLayer(
+  layer: SimpleTileRadialLayer,
+  tileW: number,
+  tileH: number,
+  posXTok: string,
+  posYTok: string,
+  repeatCss: string,
+  w: number,
+  h: number,
+): string | null {
+  if (!(tileW > 0) || !(tileH > 0)) return null;
+  const offX = resolveBgPositionComponent(posXTok, w, tileW);
+  const offY = resolveBgPositionComponent(posYTok, h, tileH);
+  if (offX === null || offY === null) return null;
+  const tile = document.createElement('canvas');
+  tile.width = Math.max(1, Math.round(tileW));
+  tile.height = Math.max(1, Math.round(tileH));
+  const tctx = tile.getContext('2d');
+  if (!tctx) return null;
+  paintTileRadialLayer(tctx, layer, tileW, tileH);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const pattern = ctx.createPattern(tile, repeatCss === 'repeat' ? 'repeat' : repeatCss === 'repeat-x' ? 'repeat-x' : 'repeat-y');
+  if (!pattern) return null;
+  // 繰り返さない軸ではオフセットを丸めない(その1枚の絶対位置がそのまま意味を持つ)。
+  // 繰り返す軸は周期で割ったあまりに正規化する(fillRect の平行移動量を小さく保つだけで、
+  // 結果は数学的に同一)。
+  const dx = repeatCss === 'repeat' || repeatCss === 'repeat-x' ? ((offX % tileW) + tileW) % tileW : offX;
+  const dy = repeatCss === 'repeat' || repeatCss === 'repeat-y' ? ((offY % tileH) + tileH) % tileH : offY;
+  ctx.save();
+  ctx.translate(dx, dy);
+  ctx.fillStyle = pattern;
+  ctx.fillRect(-dx, -dy, w, h);
+  ctx.restore();
+  return canvas.toDataURL('image/png');
+}
+
+// 要素の background-image のうち、次のいずれかとして解析できるレイヤーだけを、
+// ネイティブ Canvas でラスタ化した画像(data: URL)に差し替える:
+//   1) background-size が auto(=要素全体に一度だけフィットする単純な背景)の
+//      単純な radial-gradient/linear-gradient/repeating-radial-gradient/repeating-linear-gradient。
+//   2) background-size が明示のタイル寸法(px×px)で background-repeat: repeat/-x/-y の
+//      単純な radial-gradient(dots のドット・seigaiha の扇のような繰り返しタイル)。
+// 解析できない・対象外のレイヤー(url()・ellipse の repeating-* 等)は元のまま残す
+// (=退行させない。安全側に倒す)。何も置き換えなかった場合は要素に一切手を加えない。
 export function bakeDecoGradients(el: HTMLElement, w: number, h: number): void {
   const cs = getComputedStyle(el);
   const bgImage = cs.backgroundImage;
@@ -318,25 +669,52 @@ export function bakeDecoGradients(el: HTMLElement, w: number, h: number): void {
   let touchedAny = false;
   const newImages = layers.map((layer, i) => {
     const size = at(sizes, i);
-    if (size !== 'auto' && size !== 'auto auto') return layer;
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return layer;
-    const radial = parseSimpleRadialLayer(layer);
-    if (radial) {
-      paintSimpleRadialLayer(ctx, radial, w, h);
-      touchedAny = true;
-      return `url(${canvas.toDataURL('image/png')})`;
+    if (size === 'auto' || size === 'auto auto') {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return layer;
+      const radial = parseSimpleRadialLayer(layer);
+      if (radial) {
+        paintSimpleRadialLayer(ctx, radial, w, h);
+        touchedAny = true;
+        return `url(${canvas.toDataURL('image/png')})`;
+      }
+      const linear = parseSimpleLinearLayer(layer, { w, h });
+      if (linear) {
+        paintSimpleLinearLayer(ctx, linear, w, h);
+        touchedAny = true;
+        return `url(${canvas.toDataURL('image/png')})`;
+      }
+      const repLinear = parseRepeatingLinearLayer(layer);
+      if (repLinear) {
+        paintRepeatingLinearLayer(ctx, repLinear, w, h);
+        touchedAny = true;
+        return `url(${canvas.toDataURL('image/png')})`;
+      }
+      const repRadial = parseRepeatingRadialLayer(layer);
+      if (repRadial) {
+        paintRepeatingRadialLayer(ctx, repRadial, w, h);
+        touchedAny = true;
+        return `url(${canvas.toDataURL('image/png')})`;
+      }
+      return layer;
     }
-    const linear = parseSimpleLinearLayer(layer);
-    if (linear) {
-      paintSimpleLinearLayer(ctx, linear, w, h);
-      touchedAny = true;
-      return `url(${canvas.toDataURL('image/png')})`;
-    }
-    return layer;
+    // 要素全体より小さいタイル(dots/seigaiha 等)。repeat/-x/-y のときだけ対象にする。
+    const repeat = at(repeats, i);
+    if (repeat !== 'repeat' && repeat !== 'repeat-x' && repeat !== 'repeat-y') return layer;
+    const tileWH = parseTileSize(size);
+    if (!tileWH) return layer;
+    const tileRadial = parseTileRadialLayer(layer);
+    if (!tileRadial) return layer;
+    const posTok = at(positions, i);
+    const posParts = splitPositionTokens(posTok);
+    if (posParts.length !== 2) return layer;
+    const dataUrl = bakeTileRadialLayer(tileRadial, tileWH.w, tileWH.h, posParts[0]!, posParts[1]!, repeat, w, h);
+    if (!dataUrl) return layer;
+    touchedAny = true;
+    return `url(${dataUrl})`;
   });
   if (!touchedAny) return;
   const newSizes = layers.map((layer, i) => (newImages[i] !== layer ? '100% 100%' : at(sizes, i)));

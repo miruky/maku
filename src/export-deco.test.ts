@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { parseSimpleLinearLayer, parseSimpleRadialLayer, splitTopLevel } from './export-deco';
+import {
+  parseRepeatingLinearLayer,
+  parseRepeatingRadialLayer,
+  parseSimpleLinearLayer,
+  parseSimpleRadialLayer,
+  parseTileRadialLayer,
+  splitTopLevel,
+} from './export-deco';
 
 describe('splitTopLevel', () => {
   it('括弧の外側のカンマだけで分割する', () => {
@@ -115,5 +122,170 @@ describe('parseSimpleLinearLayer', () => {
 
   it('repeating-linear-gradient は対象外(null)', () => {
     expect(parseSimpleLinearLayer('repeating-linear-gradient(45deg, red 0, blue 10px)')).toBeNull();
+  });
+
+  it('box 省略時は calc(%±px) 停止を非対応のまま(null、退行させない)', () => {
+    const layer =
+      'linear-gradient(45deg, transparent 0 calc(100% - 155.04px), red calc(100% - 155.04px) calc(100% - 84px), transparent calc(100% - 84px))';
+    expect(parseSimpleLinearLayer(layer)).toBeNull();
+  });
+
+  it('ribbon 相当: box を渡すと calc(100% - Npx) 停止をグラデーション線の全長基準で評価できる', () => {
+    // 45deg・1280×720 の箱: 全長 = |1280*sin45|+|720*cos45| = (1280+720)/sqrt(2) ≈ 1414.21
+    const layer =
+      'linear-gradient(45deg, transparent 0 calc(100% - 155.04px), red calc(100% - 155.04px) calc(100% - 84px), transparent calc(100% - 84px))';
+    const r = parseSimpleLinearLayer(layer, { w: 1280, h: 720 });
+    expect(r).not.toBeNull();
+    const lineLen = (1280 + 720) / Math.SQRT2;
+    expect(r!.stops).toHaveLength(5);
+    expect(r!.stops[0]).toEqual({ color: 'transparent', pos: 0 });
+    expect(r!.stops[1]!.pos).toBeCloseTo(1 - 155.04 / lineLen, 4);
+    expect(r!.stops[2]!.color).toBe('red');
+    expect(r!.stops[2]!.pos).toBeCloseTo(1 - 155.04 / lineLen, 4);
+    expect(r!.stops[3]!.pos).toBeCloseTo(1 - 84 / lineLen, 4);
+    expect(r!.stops[4]).toMatchObject({ color: 'transparent' });
+    expect(r!.stops[4]!.pos).toBeCloseTo(1 - 84 / lineLen, 4);
+    // 帯はグラデーション線の後半寄りの狭い区間に収まる(全面には広がらない)ことを確認
+    expect(r!.stops[1]!.pos).toBeGreaterThan(0.8);
+    expect(r!.stops[3]!.pos).toBeLessThan(1);
+  });
+
+  it('calc(100% + Npx) の符号違いにも対応する', () => {
+    const r = parseSimpleLinearLayer('linear-gradient(0deg, red 0%, blue calc(50% + 10px))', { w: 100, h: 100 });
+    expect(r).not.toBeNull();
+    expect(r!.stops[1]!.pos).toBeCloseTo(0.6, 4);
+  });
+
+  it('calc() の形が想定外(px以外の単位混在等)なら非対応(null)', () => {
+    const r = parseSimpleLinearLayer('linear-gradient(45deg, red 0%, blue calc(50% + 10em))', { w: 100, h: 100 });
+    expect(r).toBeNull();
+  });
+
+  it('ribbon 実測相当: ブラウザは2位置ハードストップを1位置ずつの別ストップへ展開し、'
+    + '先頭は "0" ではなく "0px" になる(実際の getComputedStyle 出力そのもの)', () => {
+    // 実機で取得した .slide[data-deco='ribbon'] の computed backgroundImage(1レイヤー目)そのもの。
+    const layer =
+      'linear-gradient(45deg, rgba(0, 0, 0, 0) 0px, rgba(0, 0, 0, 0) calc(100% - 77.8747px), '
+      + 'rgb(51, 94, 153) calc(100% - 77.8747px), rgb(51, 94, 153) calc(100% - 42.2212px), '
+      + 'rgba(0, 0, 0, 0) calc(100% - 42.2212px))';
+    const r = parseSimpleLinearLayer(layer, { w: 1280, h: 720 });
+    expect(r).not.toBeNull();
+    expect(r!.stops).toHaveLength(5);
+    const lineLen = (1280 + 720) / Math.SQRT2;
+    expect(r!.stops[0]).toEqual({ color: 'rgba(0, 0, 0, 0)', pos: 0 });
+    expect(r!.stops[1]!.pos).toBeCloseTo(1 - 77.8747 / lineLen, 4);
+    expect(r!.stops[2]!.color).toBe('rgb(51, 94, 153)');
+    expect(r!.stops[2]!.pos).toBeCloseTo(1 - 77.8747 / lineLen, 4);
+    expect(r!.stops[3]!.pos).toBeCloseTo(1 - 42.2212 / lineLen, 4);
+    expect(r!.stops[4]!.pos).toBeCloseTo(1 - 42.2212 / lineLen, 4);
+    // 帯はグラデーション線の終端寄りの狭い区間(~94%〜97%)に収まり、全面には広がらない。
+    expect(r!.stops[1]!.pos).toBeGreaterThan(0.9);
+    expect(r!.stops[3]!.pos).toBeLessThan(1);
+  });
+});
+
+describe('parseRepeatingLinearLayer', () => {
+  it('grid deco 実測相当: repeating-linear-gradient(0deg, …) の1周期分を px 位置で解析できる', () => {
+    // 実機で取得した .slide[data-deco='grid'] の computed backgroundImage(2レイヤー目)そのもの。
+    const layer =
+      'repeating-linear-gradient(0deg, color(srgb 0.108 0.143 0.192 / 0.11) 0px, '
+      + 'color(srgb 0.108 0.143 0.192 / 0.11) 0.656775px, rgba(0, 0, 0, 0) 0.656775px, '
+      + 'rgba(0, 0, 0, 0) 33.777px)';
+    const r = parseRepeatingLinearLayer(layer);
+    expect(r).not.toBeNull();
+    expect(r!.angleDeg).toBeCloseTo(0);
+    expect(r!.stops).toHaveLength(4);
+    expect(r!.stops[0]).toEqual({ color: 'color(srgb 0.108 0.143 0.192 / 0.11)', posPx: 0 });
+    expect(r!.stops[1]!.posPx).toBeCloseTo(0.656775);
+    expect(r!.stops[2]!.color).toBe('rgba(0, 0, 0, 0)');
+    expect(r!.stops[3]!.posPx).toBeCloseTo(33.777);
+  });
+
+  it('90deg(縦方向の方眼線)も解析できる', () => {
+    const r = parseRepeatingLinearLayer('repeating-linear-gradient(90deg, red 0px, red 1px, blue 1px, blue 10px)');
+    expect(r).not.toBeNull();
+    expect(r!.angleDeg).toBeCloseTo(90);
+  });
+
+  it('% 停止位置は非対応(null、安全側に倒す)', () => {
+    expect(parseRepeatingLinearLayer('repeating-linear-gradient(0deg, red 0%, blue 50%)')).toBeNull();
+  });
+
+  it('repeating- が付かない通常の linear-gradient は対象外(null)', () => {
+    expect(parseRepeatingLinearLayer('linear-gradient(0deg, red 0px, blue 10px)')).toBeNull();
+  });
+});
+
+describe('parseRepeatingRadialLayer', () => {
+  it('rings deco 実測相当: repeating-radial-gradient(circle at X% Y%, …) の1周期分を解析できる', () => {
+    // 実機で取得した .slide[data-deco='rings'] の computed backgroundImage(2レイヤー目)そのもの。
+    const layer =
+      'repeating-radial-gradient(circle at 103% 44%, color(srgb 0.2 0.366667 0.6 / 0.26) 0px, '
+      + 'color(srgb 0.2 0.366667 0.6 / 0.26) 1.40737px, rgba(0, 0, 0, 0) 1.40737px, '
+      + 'rgba(0, 0, 0, 0) 30.9622px)';
+    const r = parseRepeatingRadialLayer(layer);
+    expect(r).not.toBeNull();
+    expect(r!.cx).toBeCloseTo(1.03);
+    expect(r!.cy).toBeCloseTo(0.44);
+    expect(r!.stops).toHaveLength(4);
+    expect(r!.stops[3]!.posPx).toBeCloseTo(30.9622);
+  });
+
+  it('明示半径付きの circle も解析できる(半径は px 停止から自明なので無視してよい)', () => {
+    const r = parseRepeatingRadialLayer('repeating-radial-gradient(circle 50px at 50% 50%, red 0px, blue 10px)');
+    expect(r).not.toBeNull();
+    expect(r!.cx).toBeCloseTo(0.5);
+  });
+
+  it('ellipse は非対応(null)', () => {
+    expect(
+      parseRepeatingRadialLayer('repeating-radial-gradient(ellipse at 50% 50%, red 0px, blue 10px)'),
+    ).toBeNull();
+  });
+
+  it('repeating- が付かない通常の radial-gradient は対象外(null)', () => {
+    expect(parseRepeatingRadialLayer('radial-gradient(circle at 50% 50%, red 0px, blue 10px)')).toBeNull();
+  });
+});
+
+describe('parseTileRadialLayer', () => {
+  it('dots deco 実測相当: at 省略(既定=中央)のドットを解析できる', () => {
+    // 実機で取得した .slide[data-deco='dots'] の computed backgroundImage(2レイヤー目)そのもの。
+    const layer = 'radial-gradient(circle, color(srgb 0.108 0.143 0.192 / 0.17) 1.97032px, rgba(0, 0, 0, 0) 2.58019px)';
+    const r = parseTileRadialLayer(layer);
+    expect(r).not.toBeNull();
+    expect(r!.cx).toBeCloseTo(0.5);
+    expect(r!.cy).toBeCloseTo(0.5);
+    expect(r!.stops).toHaveLength(2);
+    expect(r!.stops[1]!.posPx).toBeCloseTo(2.58019);
+  });
+
+  it('seigaiha deco 実測相当: 明示半径+at 指定+多段ハードストップの扇を解析できる', () => {
+    // 実機で取得した .slide[data-deco='seigaiha'] の computed backgroundImage(2レイヤー目)そのもの
+    // (色の値は簡略化して短くしている。構造は実測と同じ: 半径pxのみ・shapeキーワード無し)。
+    const layer =
+      'radial-gradient(32.8387px at 50% 100%, red 0px, red 1.78268px, blue 1.78268px, blue 9.47633px, '
+      + 'red 9.47633px, red 11.259px, blue 11.259px, blue 18.9527px, red 18.9527px, red 20.7353px, '
+      + 'blue 20.7353px, blue 30.7277px, red 30.7277px, red 32.6042px, rgba(0, 0, 0, 0) 32.8387px)';
+    const r = parseTileRadialLayer(layer);
+    expect(r).not.toBeNull();
+    expect(r!.cx).toBeCloseTo(0.5);
+    expect(r!.cy).toBeCloseTo(1);
+    expect(r!.stops).toHaveLength(15);
+    expect(r!.stops[14]!.posPx).toBeCloseTo(32.8387);
+  });
+
+  it('at 省略・明示半径なしの単純な circle も解析できる', () => {
+    const r = parseTileRadialLayer('radial-gradient(circle, red 0px, blue 5px)');
+    expect(r).not.toBeNull();
+    expect(r!.cx).toBeCloseTo(0.5);
+  });
+
+  it('ellipse は非対応(null)', () => {
+    expect(parseTileRadialLayer('radial-gradient(10px 20px at 50% 50%, red 0px, blue 10px)')).toBeNull();
+  });
+
+  it('linear-gradient は対象外(null)', () => {
+    expect(parseTileRadialLayer('linear-gradient(45deg, red, blue)')).toBeNull();
   });
 });
