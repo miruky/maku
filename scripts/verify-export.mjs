@@ -40,6 +40,18 @@ function argOf(name, fallback) {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 }
 const BASE = argOf('base', 'http://localhost:5199');
+// 指定ポートに「maku ではない別アプリ」が居ると、待機タイムアウトだけが残り原因が分かりにくい。
+// 先頭で HTML タイトルを検証して即死させる(ポート取り違え事故の再発防止)。
+{
+  const html = await fetch(BASE).then((r) => r.text()).catch((e) => {
+    console.error(`BASE ${BASE} に接続できません: ${e.message}`);
+    process.exit(1);
+  });
+  if (!/<title>maku\b/.test(html)) {
+    console.error(`BASE ${BASE} は maku を配信していません(別アプリのサーバー?)。--base で正しいURLを指定してください。`);
+    process.exit(1);
+  }
+}
 const SIZE = argOf('size', '16:9');
 const FIXTURES = argOf('fixtures', 'elements').split(',').map((s) => s.trim()).filter(Boolean);
 const THEMES = argOf('themes', 'ai-hiru-mincho').split(',').map((s) => s.trim()).filter(Boolean);
@@ -182,7 +194,16 @@ function inspectPptx(pptxPath, dir) {
       rels.match(/Target="\.\.\/(media\/[^"]+)"[^>]*Type="[^"]*\/image"/);
     if (img) {
       entry.media = `ppt/${img[1]}`;
-      fs.copyFileSync(path.join(exDir, 'ppt', img[1].replace(/^media\//, 'media/')), path.join(dir, `pptx-${pad2(n)}.png`));
+      const src = path.join(exDir, 'ppt', img[1].replace(/^media\//, 'media/'));
+      const out = path.join(dir, `pptx-${pad2(n)}.png`);
+      // 埋め込みが JPEG のことがある(PPTX容量対策)。diff-report は PNG 専用なので
+      // macOS 標準の sips で PNG へ正規化してから置く(PNG ならそのままコピー)。
+      const head = fs.readFileSync(src).readUInt32BE(0);
+      if (head === 0x89504e47) {
+        fs.copyFileSync(src, out);
+      } else {
+        execFileSync('sips', ['-s', 'format', 'png', src, '--out', out], { stdio: 'pipe' });
+      }
     }
     // ノート(notesSlide)の有無と本文
     const notesRel = rels.match(/Target="\.\.\/(notesSlides\/[^"]+)"/);
