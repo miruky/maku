@@ -1364,14 +1364,18 @@ body {
   /* リングは実ボーダーで描く(html2canvas 系は box-shadow を描かないため、ラスタ書き出しで
      リングだけ消える)。本体円(2cqw)の位置・径を変えないよう、リング幅 0.5cqw の分だけ
      外形を広げて左上をずらす。リングは半透明なので、本体色が下に透けて濃く見えないように
-     background-clip で内側(padding-box)だけを塗る。 */
+     background-clip で内側(padding-box)だけを塗る。
+     塗りは background-color の longhand で指定する(background の shorthand に var() を
+     渡すと、同じルール内の background-clip 上書きと組み合わさった際に CSSOM の cssText
+     直列化が全 background-* longhand を空文字へ潰してしまい、単体HTML書き出しで塗りが
+     消えて中抜きリングになる。longhand 同士なら var() を含んでいても正しく直列化される)。 */
   left: -0.4cqw;
   top: calc(0.7cqh - 0.5cqw);
   width: 3cqw;
   height: 3cqw;
   border: 0.5cqw solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: 50%;
-  background: var(--accent);
+  background-color: var(--accent);
   background-clip: padding-box;
 }
 .tl-head {
