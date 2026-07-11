@@ -3208,3 +3208,565 @@ body.faux-full .deck-root {
 .pv-bar #pv-next-btn {
   margin-left: auto;
 }
+
+/* ── デザイン済み背景(deco): html2canvas安全域のみで描く ── */
+/* 描画手段は linear/radial/repeating-*-gradient・SVG data-URI・border だけに限定する
+   (書き出しエンジンが確実に描ける範囲。禁止機能の混入は deco.test.ts が機械検証する)。
+   規律:
+   - 本文が乗る領域へのアクセント被せは 8% アルファ以下(themes.test.ts が全264テーマで合成検証)。
+   - 濃い演出は余白・コーナー・下端(フッタ帯の外)へ逃がし、
+     表紙(layout-title)・章扉(layout-section)では大胆に増強する。
+   - 夜テーマは同じアルファだと沈むため、[data-theme-dark='true'] で明示的に強める。
+   - レイヤの範囲限定は background-size / background-position / background-repeat で行う。 */
+
+/* 擬似要素レイヤを本文の下へ敷く土台。.stage は container-type:size で必ず
+   スタッキング文脈になるため、z-index:-1 の擬似要素は背景の下に沈んで見えない。
+   本文を z-index:1 に上げ、装飾擬似要素は z-index:0 に置く。 */
+.slide[data-deco] .slide-body {
+  position: relative;
+  z-index: 1;
+}
+
+/* aurora: コーナーから流れ込む多色のオーロラ。色相は --accent を基準に青・翠へ散らす。 */
+.slide[data-deco='aurora'] {
+  background-image:
+    radial-gradient(90cqw 70cqh at 8% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%),
+    radial-gradient(80cqw 60cqh at 108% 14%, color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #7c9cff) 12%, transparent), transparent 58%),
+    radial-gradient(70cqw 46cqh at 82% -18%, color-mix(in srgb, color-mix(in srgb, var(--accent) 45%, #46d4b4) 10%, transparent), transparent 60%),
+    radial-gradient(110cqw 55cqh at 50% 120%, color-mix(in srgb, var(--accent-soft) 55%, transparent), transparent 60%);
+}
+[data-theme-dark='true'] .slide[data-deco='aurora'] {
+  background-image:
+    radial-gradient(90cqw 70cqh at 8% -10%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 62%),
+    radial-gradient(80cqw 60cqh at 108% 14%, color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #7c9cff) 20%, transparent), transparent 58%),
+    radial-gradient(70cqw 46cqh at 82% -18%, color-mix(in srgb, color-mix(in srgb, var(--accent) 45%, #46d4b4) 16%, transparent), transparent 60%),
+    radial-gradient(110cqw 55cqh at 50% 122%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%);
+}
+.slide.layout-title[data-deco='aurora'],
+.slide.layout-section[data-deco='aurora'] {
+  background-image:
+    radial-gradient(95cqw 85cqh at 0% -15%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 64%),
+    radial-gradient(85cqw 70cqh at 112% 6%, color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #7c9cff) 22%, transparent), transparent 60%),
+    radial-gradient(80cqw 55cqh at 78% -22%, color-mix(in srgb, color-mix(in srgb, var(--accent) 45%, #46d4b4) 17%, transparent), transparent 62%),
+    radial-gradient(120cqw 60cqh at 55% 128%, color-mix(in srgb, var(--accent-soft) 90%, transparent), transparent 62%);
+}
+[data-theme-dark='true'] .slide.layout-title[data-deco='aurora'],
+[data-theme-dark='true'] .slide.layout-section[data-deco='aurora'] {
+  background-image:
+    radial-gradient(95cqw 85cqh at 0% -15%, color-mix(in srgb, var(--accent) 40%, transparent), transparent 64%),
+    radial-gradient(85cqw 70cqh at 112% 6%, color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #7c9cff) 32%, transparent), transparent 60%),
+    radial-gradient(80cqw 55cqh at 78% -22%, color-mix(in srgb, color-mix(in srgb, var(--accent) 45%, #46d4b4) 25%, transparent), transparent 62%),
+    radial-gradient(120cqw 60cqh at 55% 130%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 62%);
+}
+
+/* mesh: メッシュグラデーション。色相を散らした色斑を四隅+中央に置く(auroraより粒が細かく多色)。 */
+.slide[data-deco='mesh'] {
+  background-image:
+    radial-gradient(56cqw 64cqh at 14% 8%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 68%),
+    radial-gradient(50cqw 56cqh at 92% 16%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #7aa7ff) 13%, transparent), transparent 66%),
+    radial-gradient(54cqw 60cqh at 84% 88%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #ff9e7a) 12%, transparent), transparent 64%),
+    radial-gradient(48cqw 52cqh at 10% 92%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #b98aff) 11%, transparent), transparent 62%),
+    radial-gradient(80cqw 80cqh at 50% 50%, color-mix(in srgb, var(--accent-soft) 30%, transparent), transparent 72%);
+}
+[data-theme-dark='true'] .slide[data-deco='mesh'] {
+  background-image:
+    radial-gradient(56cqw 64cqh at 14% 8%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 68%),
+    radial-gradient(50cqw 56cqh at 92% 16%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #7aa7ff) 22%, transparent), transparent 66%),
+    radial-gradient(54cqw 60cqh at 84% 88%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #ff9e7a) 19%, transparent), transparent 64%),
+    radial-gradient(48cqw 52cqh at 10% 92%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #b98aff) 18%, transparent), transparent 62%),
+    radial-gradient(80cqw 80cqh at 50% 50%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 72%);
+}
+.slide.layout-title[data-deco='mesh'],
+.slide.layout-section[data-deco='mesh'] {
+  background-image:
+    radial-gradient(60cqw 70cqh at 12% 6%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 66%),
+    radial-gradient(54cqw 60cqh at 94% 12%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #7aa7ff) 24%, transparent), transparent 64%),
+    radial-gradient(58cqw 64cqh at 86% 90%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #ff9e7a) 22%, transparent), transparent 62%),
+    radial-gradient(50cqw 56cqh at 8% 94%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #b98aff) 20%, transparent), transparent 60%),
+    radial-gradient(90cqw 90cqh at 50% 50%, color-mix(in srgb, var(--accent-soft) 60%, transparent), transparent 74%);
+}
+[data-theme-dark='true'] .slide.layout-title[data-deco='mesh'],
+[data-theme-dark='true'] .slide.layout-section[data-deco='mesh'] {
+  background-image:
+    radial-gradient(60cqw 70cqh at 12% 6%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 66%),
+    radial-gradient(54cqw 60cqh at 94% 12%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #7aa7ff) 34%, transparent), transparent 64%),
+    radial-gradient(58cqw 64cqh at 86% 90%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #ff9e7a) 30%, transparent), transparent 62%),
+    radial-gradient(50cqw 56cqh at 8% 94%, color-mix(in srgb, color-mix(in srgb, var(--accent) 42%, #b98aff) 28%, transparent), transparent 60%),
+    radial-gradient(90cqw 90cqh at 50% 50%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 74%);
+}
+
+/* dots: ドットグリッド。中央は地色で退色させ、本文の可読を守る。 */
+.slide[data-deco='dots'] {
+  background-image:
+    radial-gradient(115cqw 95cqh at 50% 42%, var(--bg) 34%, transparent 80%),
+    radial-gradient(circle, color-mix(in srgb, var(--fg) 17%, transparent) 0.42cqh, transparent 0.55cqh);
+  background-size: auto, 3.6cqh 3.6cqh;
+  background-position: 0 0, 1.6cqh 1.6cqh;
+  background-repeat: no-repeat, repeat;
+}
+.slide.layout-title[data-deco='dots'],
+.slide.layout-section[data-deco='dots'] {
+  background-image:
+    radial-gradient(100cqw 80cqh at 50% 46%, var(--bg) 24%, transparent 74%),
+    radial-gradient(circle, color-mix(in srgb, var(--accent) 48%, transparent) 0.5cqh, transparent 0.66cqh),
+    radial-gradient(90cqw 70cqh at 108% 112%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 62%),
+    radial-gradient(70cqw 55cqh at -8% -12%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%);
+  background-size: auto, 4.2cqh 4.2cqh, auto, auto;
+  background-position: 0 0, 2cqh 2cqh, 0 0, 0 0;
+  background-repeat: no-repeat, repeat, no-repeat, no-repeat;
+}
+
+/* grid: 方眼紙。cqh 基準で正方形の目にし、中央を退色。 */
+.slide[data-deco='grid'] {
+  background-image:
+    radial-gradient(115cqw 95cqh at 50% 42%, var(--bg) 26%, transparent 80%),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--fg) 11%, transparent) 0 0.14cqh, transparent 0.14cqh 7.2cqh),
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--fg) 11%, transparent) 0 0.14cqh, transparent 0.14cqh 7.2cqh);
+}
+.slide.layout-title[data-deco='grid'],
+.slide.layout-section[data-deco='grid'] {
+  background-image:
+    radial-gradient(95cqw 75cqh at 50% 46%, var(--bg) 18%, transparent 72%),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--fg) 15%, transparent) 0 0.16cqh, transparent 0.16cqh 7.2cqh),
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--fg) 15%, transparent) 0 0.16cqh, transparent 0.16cqh 7.2cqh),
+    radial-gradient(85cqw 75cqh at 104% -8%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 64%),
+    radial-gradient(60cqw 50cqh at -6% 108%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%);
+}
+
+/* stripes: 斜めストライプのコーナーウェッジ(右上+左下エコー)。
+   各ウェッジは同サイズの2レイヤで作る: 上に地色の斜めカバー、下にストライプ。 */
+.slide[data-deco='stripes'] {
+  background-image:
+    linear-gradient(225deg, transparent 0 16cqh, var(--bg) 16.4cqh),
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 62%, transparent) 0 1.2cqh, transparent 1.2cqh 3.6cqh),
+    linear-gradient(45deg, transparent 0 11cqh, var(--bg) 11.4cqh),
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 34%, transparent) 0 0.8cqh, transparent 0.8cqh 3cqh);
+  background-size: 34cqh 34cqh, 34cqh 34cqh, 22cqh 22cqh, 22cqh 22cqh;
+  background-position: right top, right top, left bottom, left bottom;
+  background-repeat: no-repeat;
+}
+.slide.layout-title[data-deco='stripes'],
+.slide.layout-section[data-deco='stripes'] {
+  background-image:
+    linear-gradient(225deg, transparent 0 26cqh, var(--bg) 26.5cqh),
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 80%, var(--bg)) 0 2cqh, transparent 2cqh 6cqh),
+    linear-gradient(45deg, transparent 0 18cqh, var(--bg) 18.5cqh),
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 1.4cqh, transparent 1.4cqh 4.6cqh);
+  background-size: 56cqh 56cqh, 56cqh 56cqh, 40cqh 40cqh, 40cqh 40cqh;
+  background-position: right top, right top, left bottom, left bottom;
+  background-repeat: no-repeat;
+}
+
+/* wave: 巨大楕円のハードストップを重ねた下端の波。0.5%の遷移幅がアンチエイリアス。 */
+.slide[data-deco='wave'] {
+  background-image:
+    radial-gradient(140cqw 46cqh at 18% 132%, color-mix(in srgb, var(--accent) 22%, transparent) 58%, transparent 58.5%),
+    radial-gradient(160cqw 52cqh at 78% 142%, color-mix(in srgb, var(--accent) 13%, transparent) 60%, transparent 60.5%),
+    radial-gradient(190cqw 62cqh at 45% 155%, color-mix(in srgb, var(--accent-soft) 70%, transparent) 62%, transparent 62.5%);
+}
+[data-theme-dark='true'] .slide[data-deco='wave'] {
+  background-image:
+    radial-gradient(140cqw 46cqh at 18% 132%, color-mix(in srgb, var(--accent) 32%, transparent) 58%, transparent 58.5%),
+    radial-gradient(160cqw 52cqh at 78% 142%, color-mix(in srgb, var(--accent) 20%, transparent) 60%, transparent 60.5%),
+    radial-gradient(190cqw 62cqh at 45% 155%, color-mix(in srgb, var(--accent) 11%, transparent) 62%, transparent 62.5%);
+}
+.slide.layout-title[data-deco='wave'],
+.slide.layout-section[data-deco='wave'] {
+  background-image:
+    radial-gradient(150cqw 60cqh at 16% 124%, color-mix(in srgb, var(--accent) 36%, transparent) 58%, transparent 58.5%),
+    radial-gradient(170cqw 66cqh at 80% 134%, color-mix(in srgb, var(--accent) 22%, transparent) 60%, transparent 60.5%),
+    radial-gradient(200cqw 76cqh at 45% 148%, color-mix(in srgb, var(--accent-soft) 90%, transparent) 62%, transparent 62.5%);
+}
+[data-theme-dark='true'] .slide.layout-title[data-deco='wave'],
+[data-theme-dark='true'] .slide.layout-section[data-deco='wave'] {
+  background-image:
+    radial-gradient(150cqw 60cqh at 16% 124%, color-mix(in srgb, var(--accent) 46%, transparent) 58%, transparent 58.5%),
+    radial-gradient(170cqw 66cqh at 80% 134%, color-mix(in srgb, var(--accent) 30%, transparent) 60%, transparent 60.5%),
+    radial-gradient(200cqw 76cqh at 45% 148%, color-mix(in srgb, var(--accent) 16%, transparent) 62%, transparent 62.5%);
+}
+
+/* seigaiha: 青海波。半円の扇(同心円)を半タイルずらしで2段重ねて下端に敷く。
+   前列の扇は不透明な塗り(地色+accent)で背面列を隠し、鱗状の重なりを作る。
+   最前面にはフッタ帯の可読を守る地色の霞を重ねる。 */
+.slide[data-deco='seigaiha'] {
+  background-image:
+    linear-gradient(0deg, color-mix(in srgb, var(--bg) 62%, transparent) 0 5.6cqh, transparent 9cqh),
+    radial-gradient(circle 7cqh at 50% 100%,
+      color-mix(in srgb, var(--accent) 38%, var(--bg)) 0 0.38cqh,
+      color-mix(in srgb, var(--accent) 7%, var(--bg)) 0.38cqh 2.02cqh,
+      color-mix(in srgb, var(--accent) 38%, var(--bg)) 2.02cqh 2.4cqh,
+      color-mix(in srgb, var(--accent) 7%, var(--bg)) 2.4cqh 4.04cqh,
+      color-mix(in srgb, var(--accent) 38%, var(--bg)) 4.04cqh 4.42cqh,
+      color-mix(in srgb, var(--accent) 7%, var(--bg)) 4.42cqh 6.55cqh,
+      color-mix(in srgb, var(--accent) 38%, var(--bg)) 6.55cqh 6.95cqh,
+      transparent 7cqh),
+    radial-gradient(circle 7cqh at 50% 100%,
+      color-mix(in srgb, var(--accent) 42%, var(--bg)) 0 0.38cqh,
+      color-mix(in srgb, var(--accent) 13%, var(--bg)) 0.38cqh 2.02cqh,
+      color-mix(in srgb, var(--accent) 42%, var(--bg)) 2.02cqh 2.4cqh,
+      color-mix(in srgb, var(--accent) 13%, var(--bg)) 2.4cqh 4.04cqh,
+      color-mix(in srgb, var(--accent) 42%, var(--bg)) 4.04cqh 4.42cqh,
+      color-mix(in srgb, var(--accent) 13%, var(--bg)) 4.42cqh 6.55cqh,
+      color-mix(in srgb, var(--accent) 42%, var(--bg)) 6.55cqh 6.95cqh,
+      transparent 7cqh);
+  background-size: auto, 14cqh 7cqh, 14cqh 7cqh;
+  background-position: left bottom, left 0 bottom 0, left 7cqh bottom 3.5cqh;
+  background-repeat: no-repeat, repeat-x, repeat-x;
+}
+.slide.layout-title[data-deco='seigaiha'],
+.slide.layout-section[data-deco='seigaiha'] {
+  background-image:
+    linear-gradient(0deg, color-mix(in srgb, var(--bg) 40%, transparent) 0 5cqh, transparent 8cqh),
+    radial-gradient(circle 7cqh at 50% 100%,
+      color-mix(in srgb, var(--accent) 52%, var(--bg)) 0 0.38cqh,
+      color-mix(in srgb, var(--accent) 9%, var(--bg)) 0.38cqh 2.02cqh,
+      color-mix(in srgb, var(--accent) 52%, var(--bg)) 2.02cqh 2.4cqh,
+      color-mix(in srgb, var(--accent) 9%, var(--bg)) 2.4cqh 4.04cqh,
+      color-mix(in srgb, var(--accent) 52%, var(--bg)) 4.04cqh 4.42cqh,
+      color-mix(in srgb, var(--accent) 9%, var(--bg)) 4.42cqh 6.55cqh,
+      color-mix(in srgb, var(--accent) 52%, var(--bg)) 6.55cqh 6.95cqh,
+      transparent 7cqh),
+    radial-gradient(circle 7cqh at 50% 100%,
+      color-mix(in srgb, var(--accent) 56%, var(--bg)) 0 0.38cqh,
+      color-mix(in srgb, var(--accent) 16%, var(--bg)) 0.38cqh 2.02cqh,
+      color-mix(in srgb, var(--accent) 56%, var(--bg)) 2.02cqh 2.4cqh,
+      color-mix(in srgb, var(--accent) 16%, var(--bg)) 2.4cqh 4.04cqh,
+      color-mix(in srgb, var(--accent) 56%, var(--bg)) 4.04cqh 4.42cqh,
+      color-mix(in srgb, var(--accent) 16%, var(--bg)) 4.42cqh 6.55cqh,
+      color-mix(in srgb, var(--accent) 56%, var(--bg)) 6.55cqh 6.95cqh,
+      transparent 7cqh),
+    radial-gradient(circle 7cqh at 50% 100%,
+      color-mix(in srgb, var(--accent) 60%, var(--bg)) 0 0.38cqh,
+      color-mix(in srgb, var(--accent) 24%, var(--bg)) 0.38cqh 2.02cqh,
+      color-mix(in srgb, var(--accent) 60%, var(--bg)) 2.02cqh 2.4cqh,
+      color-mix(in srgb, var(--accent) 24%, var(--bg)) 2.4cqh 4.04cqh,
+      color-mix(in srgb, var(--accent) 60%, var(--bg)) 4.04cqh 4.42cqh,
+      color-mix(in srgb, var(--accent) 24%, var(--bg)) 4.42cqh 6.55cqh,
+      color-mix(in srgb, var(--accent) 60%, var(--bg)) 6.55cqh 6.95cqh,
+      transparent 7cqh);
+  background-size: auto, 14cqh 7cqh, 14cqh 7cqh, 14cqh 7cqh;
+  background-position: left bottom, left 0 bottom 0, left 7cqh bottom 3.5cqh, left 0 bottom 7cqh;
+  background-repeat: no-repeat, repeat-x, repeat-x, repeat-x;
+}
+
+/* paper: 紙の質感。feTurbulence ノイズの SVG タイル+淡いティント+周縁の陰。昼夜で別ノイズ。 */
+.slide[data-deco='paper'] {
+  background-image:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent 32%),
+    radial-gradient(150cqw 130cqh at 50% 42%, transparent 48%, color-mix(in srgb, var(--fg) 13%, transparent) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.13 0'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23p)'/%3E%3C/svg%3E");
+}
+[data-theme-dark='true'] .slide[data-deco='paper'] {
+  background-image:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 9%, transparent), transparent 32%),
+    radial-gradient(150cqw 130cqh at 50% 42%, transparent 48%, rgba(0, 0, 0, 0.5) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.14 0'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23p)'/%3E%3C/svg%3E");
+}
+/* 表紙の paper は落款(朱印)風のアクセント円を右下に置き、和紙の設えにする。 */
+.slide.layout-title[data-deco='paper'],
+.slide.layout-section[data-deco='paper'] {
+  background-image:
+    radial-gradient(circle 3.4cqh at 84% 79%, color-mix(in srgb, var(--accent) 92%, var(--bg)) 0 3.25cqh, transparent 3.4cqh),
+    radial-gradient(circle 4.3cqh at 84% 79%, transparent 0 3.75cqh, color-mix(in srgb, var(--accent) 92%, var(--bg)) 3.9cqh 4.25cqh, transparent 4.3cqh),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 38%),
+    radial-gradient(150cqw 130cqh at 50% 42%, transparent 46%, color-mix(in srgb, var(--fg) 16%, transparent) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.13 0'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23p)'/%3E%3C/svg%3E");
+}
+[data-theme-dark='true'] .slide.layout-title[data-deco='paper'],
+[data-theme-dark='true'] .slide.layout-section[data-deco='paper'] {
+  background-image:
+    radial-gradient(circle 3.4cqh at 84% 79%, color-mix(in srgb, var(--accent) 92%, var(--bg)) 0 3.25cqh, transparent 3.4cqh),
+    radial-gradient(circle 4.3cqh at 84% 79%, transparent 0 3.75cqh, color-mix(in srgb, var(--accent) 92%, var(--bg)) 3.9cqh 4.25cqh, transparent 4.3cqh),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent 38%),
+    radial-gradient(150cqw 130cqh at 50% 42%, transparent 46%, rgba(0, 0, 0, 0.54) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.14 0'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23p)'/%3E%3C/svg%3E");
+}
+
+/* glass: すりガラス風の一枚パネル。パネルは擬似要素+境界線+面のグラデで表現し、
+   下地の色斑がパネル越しに透けて見えるように面の透過を残す。 */
+.slide[data-deco='glass'] {
+  background-image:
+    radial-gradient(90cqw 70cqh at 10% -12%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 60%),
+    radial-gradient(100cqw 62cqh at 102% 118%, color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #7c9cff) 24%, transparent), transparent 58%),
+    radial-gradient(80cqw 30cqh at 50% 104%, color-mix(in srgb, var(--fg) 10%, transparent), transparent 72%);
+}
+[data-theme-dark='true'] .slide[data-deco='glass'] {
+  background-image:
+    radial-gradient(90cqw 70cqh at 10% -12%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 60%),
+    radial-gradient(100cqw 62cqh at 102% 118%, color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #7c9cff) 30%, transparent), transparent 58%),
+    radial-gradient(80cqw 30cqh at 50% 104%, rgba(0, 0, 0, 0.5), transparent 72%);
+}
+.slide[data-deco='glass']:not([data-bg='image'])::before {
+  content: '';
+  position: absolute;
+  inset: 4.4cqh;
+  z-index: 0;
+  border-radius: 2.2cqh;
+  border: 0.14cqh solid color-mix(in srgb, var(--fg) 22%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #fff 26%, transparent), transparent 18%),
+    linear-gradient(135deg, color-mix(in srgb, var(--surface) 66%, transparent), color-mix(in srgb, var(--surface) 38%, transparent));
+}
+.slide.layout-title[data-deco='glass'],
+.slide.layout-section[data-deco='glass'] {
+  background-image:
+    radial-gradient(95cqw 80cqh at 6% -14%, color-mix(in srgb, var(--accent) 42%, transparent), transparent 62%),
+    radial-gradient(105cqw 66cqh at 104% 120%, color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #7c9cff) 34%, transparent), transparent 60%),
+    radial-gradient(80cqw 30cqh at 50% 104%, color-mix(in srgb, var(--fg) 12%, transparent), transparent 72%);
+}
+[data-theme-dark='true'] .slide.layout-title[data-deco='glass'],
+[data-theme-dark='true'] .slide.layout-section[data-deco='glass'] {
+  background-image:
+    radial-gradient(95cqw 80cqh at 6% -14%, color-mix(in srgb, var(--accent) 52%, transparent), transparent 62%),
+    radial-gradient(105cqw 66cqh at 104% 120%, color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #7c9cff) 42%, transparent), transparent 60%),
+    radial-gradient(80cqw 30cqh at 50% 104%, rgba(0, 0, 0, 0.55), transparent 72%);
+}
+
+/* corner: コーナーブラケット。左上と右下に L 字の実線を置き、対角の非対称で余白を締める。 */
+.slide[data-deco='corner'] {
+  background-image:
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(var(--accent), var(--accent)),
+    radial-gradient(46cqh 40cqh at 0% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 72%),
+    radial-gradient(46cqh 40cqh at 100% 100%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 72%);
+  background-size: 12cqh 0.7cqh, 0.7cqh 12cqh, 12cqh 0.7cqh, 0.7cqh 12cqh, auto, auto;
+  background-position:
+    left 4cqh top 4cqh, left 4cqh top 4cqh,
+    right 4cqh bottom 4cqh, right 4cqh bottom 4cqh,
+    0 0, 0 0;
+  background-repeat: no-repeat;
+}
+.slide.layout-title[data-deco='corner'],
+.slide.layout-section[data-deco='corner'] {
+  background-image:
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(color-mix(in srgb, var(--accent) 45%, transparent), color-mix(in srgb, var(--accent) 45%, transparent)),
+    linear-gradient(color-mix(in srgb, var(--accent) 45%, transparent), color-mix(in srgb, var(--accent) 45%, transparent)),
+    linear-gradient(color-mix(in srgb, var(--accent) 45%, transparent), color-mix(in srgb, var(--accent) 45%, transparent)),
+    linear-gradient(color-mix(in srgb, var(--accent) 45%, transparent), color-mix(in srgb, var(--accent) 45%, transparent)),
+    radial-gradient(70cqh 60cqh at 0% 0%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 72%),
+    radial-gradient(70cqh 60cqh at 100% 100%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 72%);
+  background-size:
+    18cqh 1.1cqh, 1.1cqh 18cqh, 18cqh 1.1cqh, 1.1cqh 18cqh,
+    11cqh 0.6cqh, 0.6cqh 11cqh, 11cqh 0.6cqh, 0.6cqh 11cqh,
+    auto, auto;
+  background-position:
+    left 4cqh top 4cqh, left 4cqh top 4cqh, right 4cqh bottom 4cqh, right 4cqh bottom 4cqh,
+    left 7.4cqh top 7.4cqh, left 7.4cqh top 7.4cqh, right 7.4cqh bottom 7.4cqh, right 7.4cqh bottom 7.4cqh,
+    0 0, 0 0;
+  background-repeat: no-repeat;
+}
+
+/* ribbon: コーナーを走る太いアクセント帯+細いエコー。角度は変数化し、画像分割で反転できるようにする。 */
+.slide[data-deco='ribbon'] {
+  background-image:
+    linear-gradient(var(--deco-ribbon-angle, 45deg),
+      transparent 0 calc(100% - 16.6cqh), var(--accent) calc(100% - 16.6cqh) calc(100% - 9cqh), transparent calc(100% - 9cqh)),
+    linear-gradient(var(--deco-ribbon-angle, 45deg),
+      transparent 0 calc(100% - 6.6cqh), color-mix(in srgb, var(--accent) 55%, transparent) calc(100% - 6.6cqh) calc(100% - 4.2cqh), transparent calc(100% - 4.2cqh));
+}
+.slide.layout-title[data-deco='ribbon'],
+.slide.layout-section[data-deco='ribbon'] {
+  background-image:
+    linear-gradient(var(--deco-ribbon-angle, 45deg),
+      transparent 0 calc(100% - 26cqh), var(--accent) calc(100% - 26cqh) calc(100% - 15cqh), transparent calc(100% - 15cqh)),
+    linear-gradient(var(--deco-ribbon-angle, 45deg),
+      transparent 0 calc(100% - 12cqh), color-mix(in srgb, var(--accent) 55%, transparent) calc(100% - 12cqh) calc(100% - 8cqh), transparent calc(100% - 8cqh)),
+    linear-gradient(var(--deco-ribbon-angle, 45deg),
+      color-mix(in srgb, var(--accent) 80%, var(--bg)) 0 8cqh, transparent 8cqh),
+    radial-gradient(90cqw 70cqh at 100% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 64%);
+}
+
+/* rings: 右端の外へ半分逃がした大きな同心円。中央へ向けて地色で退色させる。 */
+.slide[data-deco='rings'] {
+  background-image:
+    linear-gradient(var(--deco-fade, 90deg), var(--bg) 42%, color-mix(in srgb, var(--bg) 60%, transparent) 62%, transparent 82%),
+    repeating-radial-gradient(circle at var(--deco-cx, 103%) 44%, color-mix(in srgb, var(--accent) 26%, transparent) 0 0.3cqh, transparent 0.3cqh 6.6cqh);
+}
+.slide.layout-title[data-deco='rings'],
+.slide.layout-section[data-deco='rings'] {
+  background-image:
+    linear-gradient(var(--deco-fade, 90deg), var(--bg) 26%, color-mix(in srgb, var(--bg) 45%, transparent) 46%, transparent 68%),
+    radial-gradient(circle 9cqh at var(--deco-cx, 103%) 44%, color-mix(in srgb, var(--accent) 60%, var(--bg)) 0 8.8cqh, transparent 9cqh),
+    repeating-radial-gradient(circle at var(--deco-cx, 103%) 44%, color-mix(in srgb, var(--accent) 42%, transparent) 0 0.4cqh, transparent 0.4cqh 5.4cqh);
+}
+
+/* blocks: バウハウス風の幾何コンポジション。四分円・正方形・三角・輪郭円を余白に構成する。 */
+.slide[data-deco='blocks'] {
+  background-image:
+    linear-gradient(var(--accent), var(--accent)),
+    radial-gradient(circle 17cqh at 100% 0%, color-mix(in srgb, var(--accent) 15%, var(--bg)) 0 16.85cqh, transparent 17cqh),
+    linear-gradient(to top right, color-mix(in srgb, var(--accent) 24%, var(--bg)) 49.6%, transparent 50%),
+    radial-gradient(circle at 50% 50%, transparent 0 2.6cqh, color-mix(in srgb, var(--accent) 60%, var(--bg)) 2.6cqh 3.35cqh, transparent 3.35cqh);
+  background-size: 3.6cqh 3.6cqh, auto, 13cqh 13cqh, 8cqh 8cqh;
+  background-position: right 20cqh top 5cqh, 0 0, left bottom, right 28cqh bottom 8cqh;
+  background-repeat: no-repeat;
+}
+[data-theme-dark='true'] .slide[data-deco='blocks'] {
+  background-image:
+    linear-gradient(var(--accent), var(--accent)),
+    radial-gradient(circle 17cqh at 100% 0%, color-mix(in srgb, var(--accent) 26%, var(--bg)) 0 16.85cqh, transparent 17cqh),
+    linear-gradient(to top right, color-mix(in srgb, var(--accent) 34%, var(--bg)) 49.6%, transparent 50%),
+    radial-gradient(circle at 50% 50%, transparent 0 2.6cqh, color-mix(in srgb, var(--accent) 70%, var(--bg)) 2.6cqh 3.35cqh, transparent 3.35cqh);
+  background-size: 3.6cqh 3.6cqh, auto, 13cqh 13cqh, 8cqh 8cqh;
+  background-position: right 20cqh top 5cqh, 0 0, left bottom, right 28cqh bottom 8cqh;
+  background-repeat: no-repeat;
+}
+.slide.layout-title[data-deco='blocks'],
+.slide.layout-section[data-deco='blocks'] {
+  background-image:
+    radial-gradient(circle 36cqh at 103% 6%, color-mix(in srgb, var(--accent) 20%, var(--bg)) 0 35.8cqh, transparent 36cqh),
+    linear-gradient(var(--accent), var(--accent)),
+    radial-gradient(circle 4cqh at 50% 50%, color-mix(in srgb, var(--accent) 88%, var(--bg)) 0 3.9cqh, transparent 4cqh),
+    linear-gradient(to top right, color-mix(in srgb, var(--accent) 32%, var(--bg)) 49.7%, transparent 50%),
+    radial-gradient(circle at 50% 50%, transparent 0 4.5cqh, color-mix(in srgb, var(--accent) 55%, var(--bg)) 4.5cqh 5.4cqh, transparent 5.4cqh);
+  background-size: auto, 7cqh 7cqh, 10cqh 10cqh, 26cqh 26cqh, 14cqh 14cqh;
+  background-position: 0 0, right 30cqh top 26cqh, right 55cqh bottom 10cqh, left bottom, left 32cqh top 8cqh;
+  background-repeat: no-repeat;
+}
+[data-theme-dark='true'] .slide.layout-title[data-deco='blocks'],
+[data-theme-dark='true'] .slide.layout-section[data-deco='blocks'] {
+  background-image:
+    radial-gradient(circle 36cqh at 103% 6%, color-mix(in srgb, var(--accent) 32%, var(--bg)) 0 35.8cqh, transparent 36cqh),
+    linear-gradient(var(--accent), var(--accent)),
+    radial-gradient(circle 4cqh at 50% 50%, color-mix(in srgb, var(--accent) 88%, var(--bg)) 0 3.9cqh, transparent 4cqh),
+    linear-gradient(to top right, color-mix(in srgb, var(--accent) 44%, var(--bg)) 49.7%, transparent 50%),
+    radial-gradient(circle at 50% 50%, transparent 0 4.5cqh, color-mix(in srgb, var(--accent) 65%, var(--bg)) 4.5cqh 5.4cqh, transparent 5.4cqh);
+  background-size: auto, 7cqh 7cqh, 10cqh 10cqh, 26cqh 26cqh, 14cqh 14cqh;
+  background-position: 0 0, right 30cqh top 26cqh, right 55cqh bottom 10cqh, left bottom, left 32cqh top 8cqh;
+  background-repeat: no-repeat;
+}
+
+/* spotlight: 中央の光と周縁の陰。夜テーマで最も映えるヴィネット。 */
+.slide[data-deco='spotlight'] {
+  background-image:
+    radial-gradient(95cqw 90cqh at 50% 34%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%),
+    radial-gradient(150cqw 130cqh at 50% 40%, transparent 44%, rgba(0, 0, 0, 0.26) 100%);
+}
+[data-theme-dark='true'] .slide[data-deco='spotlight'] {
+  background-image:
+    radial-gradient(95cqw 90cqh at 50% 34%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 62%),
+    radial-gradient(150cqw 130cqh at 50% 40%, transparent 42%, rgba(0, 0, 0, 0.55) 100%);
+}
+.slide.layout-title[data-deco='spotlight'],
+.slide.layout-section[data-deco='spotlight'] {
+  background-image:
+    radial-gradient(80cqw 76cqh at 50% 30%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 58%),
+    radial-gradient(130cqw 115cqh at 50% 36%, transparent 36%, rgba(0, 0, 0, 0.34) 100%);
+}
+[data-theme-dark='true'] .slide.layout-title[data-deco='spotlight'],
+[data-theme-dark='true'] .slide.layout-section[data-deco='spotlight'] {
+  background-image:
+    radial-gradient(80cqw 76cqh at 50% 30%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+    radial-gradient(130cqw 115cqh at 50% 36%, transparent 34%, rgba(0, 0, 0, 0.68) 100%);
+}
+
+/* frame: 内側二重罫のフレーム(太いアクセント罫+内側の細罫)。境界線だけで描く。
+   フッタ(bottom 2.6cqh)の外側に収め、文字と交差しない。 */
+.slide[data-deco='frame']:not([data-bg='image'])::before {
+  content: '';
+  position: absolute;
+  inset: 1.5cqh;
+  z-index: 0;
+  border: 0.55cqh solid var(--accent);
+  border-radius: 0.9cqh;
+}
+.slide[data-deco='frame']:not([data-bg='image'])::after {
+  content: '';
+  position: absolute;
+  inset: 2.9cqh;
+  z-index: 0;
+  border: 0.14cqh solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 0.5cqh;
+}
+.slide.layout-title[data-deco='frame'],
+.slide.layout-section[data-deco='frame'] {
+  background-image:
+    radial-gradient(120cqw 100cqh at 50% 0%, color-mix(in srgb, var(--accent-soft) 65%, transparent), transparent 72%),
+    radial-gradient(80cqw 60cqh at 50% 112%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 66%);
+}
+.slide.layout-title[data-deco='frame']:not([data-bg='image'])::before,
+.slide.layout-section[data-deco='frame']:not([data-bg='image'])::before {
+  inset: 1.7cqh;
+  border-width: 0.9cqh;
+}
+.slide.layout-title[data-deco='frame']:not([data-bg='image'])::after,
+.slide.layout-section[data-deco='frame']:not([data-bg='image'])::after {
+  inset: 3.6cqh;
+}
+
+/* gradient: 全面のデュオトーンウォッシュ。対角の2色(accent と accent-soft)を静かに流す。 */
+.slide[data-deco='gradient'] {
+  background-image:
+    linear-gradient(152deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent 46%),
+    linear-gradient(332deg, color-mix(in srgb, var(--accent-soft) 70%, transparent), transparent 48%);
+}
+[data-theme-dark='true'] .slide[data-deco='gradient'] {
+  background-image:
+    linear-gradient(152deg, color-mix(in srgb, var(--accent) 26%, transparent), transparent 46%),
+    linear-gradient(332deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent 48%);
+}
+.slide.layout-title[data-deco='gradient'],
+.slide.layout-section[data-deco='gradient'] {
+  background-image:
+    linear-gradient(152deg, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--accent) 7%, transparent) 38%, transparent 62%),
+    linear-gradient(332deg, color-mix(in srgb, var(--accent-soft) 95%, transparent), transparent 55%);
+}
+[data-theme-dark='true'] .slide.layout-title[data-deco='gradient'],
+[data-theme-dark='true'] .slide.layout-section[data-deco='gradient'] {
+  background-image:
+    linear-gradient(152deg, color-mix(in srgb, var(--accent) 46%, transparent), color-mix(in srgb, var(--accent) 12%, transparent) 38%, transparent 62%),
+    linear-gradient(332deg, color-mix(in srgb, var(--accent) 18%, transparent), transparent 55%);
+}
+
+/* ── deco × レイアウトの調整 ── */
+
+/* 全面レイアウトは画像・埋め込みが全面に出るため、装飾は衝突事故のもと。全て無効化する。 */
+.slide.layout-full[data-deco] {
+  background-image: none;
+}
+.slide.layout-full[data-deco]:not([data-bg='image'])::before,
+.slide.layout-full[data-deco]::after {
+  content: none;
+}
+
+/* 章扉のアクセント罫は、フレーム/リボン系の装飾と二重になるため引っ込める。 */
+.slide.layout-section[data-deco='ribbon'] .section-rule,
+.slide.layout-section[data-deco='frame'] .section-rule {
+  display: none;
+}
+
+/* 画像分割レイアウトでは、コーナー系の装飾を本文側へ寄せる(画像側は不透明な図で隠れる)。 */
+.slide.layout-image-right[data-deco='ribbon'] {
+  --deco-ribbon-angle: 315deg;
+}
+.slide.layout-image-right[data-deco='rings'] {
+  --deco-cx: -3%;
+  --deco-fade: 270deg;
+}
+.slide.layout-image-left[data-deco='corner'] {
+  background-position:
+    right 4cqh top 4cqh, right 4cqh top 4cqh,
+    right 4cqh bottom 4cqh, right 4cqh bottom 4cqh,
+    0 0, 0 0;
+}
+.slide.layout-image-right[data-deco='corner'] {
+  background-position:
+    left 4cqh top 4cqh, left 4cqh top 4cqh,
+    left 4cqh bottom 4cqh, left 4cqh bottom 4cqh,
+    0 0, 0 0;
+}
+/* glass のパネルは本文半面に収める。 */
+.slide.layout-image-left[data-deco='glass']:not([data-bg='image'])::before {
+  inset: 3.4cqh 2cqw 3.4cqh 52.4cqw;
+}
+.slide.layout-image-right[data-deco='glass']:not([data-bg='image'])::before {
+  inset: 3.4cqh 52.4cqw 3.4cqh 2cqw;
+}
+
+/* ── deco ここまで ── */
