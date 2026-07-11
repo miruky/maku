@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Deck, Slide } from './deck';
 import type { Overlay } from './overlay';
 import {
+  buildPrintPageStyle,
   buildStandaloneHtml,
   collectRemoteImages,
   deckFilename,
@@ -87,6 +88,35 @@ describe('pdfOrientation', () => {
 
   it('正方形(1:1)は landscape', () => {
     expect(pdfOrientation(1000, 1000)).toBe('landscape');
+  });
+});
+
+describe('buildPrintPageStyle', () => {
+  it('16:9(既定)は 1280x720 の @page を作る', () => {
+    expect(buildPrintPageStyle({})).toBe('@page { size: 1280px 720px; margin: 0; }');
+    expect(buildPrintPageStyle({ size: '16:9' })).toBe('@page { size: 1280px 720px; margin: 0; }');
+  });
+
+  it('4:3 は 1280x960', () => {
+    expect(buildPrintPageStyle({ size: '4:3' })).toBe('@page { size: 1280px 960px; margin: 0; }');
+  });
+
+  it('縦長(9:16)もそのまま寸法に反映される(landscape 固定にしない)', () => {
+    expect(buildPrintPageStyle({ size: '9:16' })).toBe(
+      '@page { size: 1280px 2276px; margin: 0; }',
+    );
+  });
+
+  it('ピクセル指定(1920x1080)は比率として扱う', () => {
+    expect(buildPrintPageStyle({ size: '1920x1080' })).toBe(
+      '@page { size: 1280px 720px; margin: 0; }',
+    );
+  });
+
+  it('不正値は 16:9 にフォールバックする', () => {
+    expect(buildPrintPageStyle({ size: 'banana' })).toBe(
+      '@page { size: 1280px 720px; margin: 0; }',
+    );
   });
 });
 

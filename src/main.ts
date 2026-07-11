@@ -2,6 +2,7 @@ import './style.css';
 import { DECO_STYLES, deckRatio, deleteStartWithMarkers, parseDeck, setBlockMarker, slideRanges, stripRevealDirectiveLines, type BlockMarker, type Deck, type RevealMode } from './deck';
 import { blockToMd, upsertFrontmatterKey } from './edit';
 import {
+  buildPrintPageStyle,
   collectRemoteImages,
   deckFilename,
   exportHtml,
@@ -10,6 +11,7 @@ import {
   renderSlidePng,
   slideImageName,
 } from './export';
+import { fitSlideBody } from './fit';
 import {
   applyOverlay,
   clampBox,
@@ -2603,7 +2605,67 @@ async function doPrint(): Promise<void> {
       setBusy(false);
     }
   }
+  // 用紙(@page)をデッキ比に合わせる。CSS 固定値では frontmatter の size: に追従できないため、
+  // ここで <style> を upsert する(既定のレター等では紙面とスライドの比が合わず余白や切れが出る)。
+  let pageStyle = document.getElementById('print-page-size') as HTMLStyleElement | null;
+  if (!pageStyle) {
+    pageStyle = document.createElement('style');
+    pageStyle.id = 'print-page-size';
+    document.head.appendChild(pageStyle);
+  }
+  pageStyle.textContent = buildPrintPageStyle(deck.meta);
+  // はみ出すスライドは本文だけ等比縮小(fit)してから印刷する(画面・書き出しと同じ挙動)。
+  // #print-deck は display:none で測定できないため、一時的に画面外へ実体化して測る。
+  // fit の縮小率は cq 基準でサイズ非依存(fit.ts)なので、測定寸法は比率さえ合っていればよい。
+  try {
+    await document.fonts.ready; // フォント確定前に測ると縮小率を誤る(初回印刷だけ崩れる系)
+  } catch {
+    // Font Loading API が無い環境でも印刷自体は続行する
+  }
+  const { w, h } = deckRatio(deck.meta);
+  const mw = 1280;
+  const mh = Math.round((mw * h) / w);
+  const pages = Array.from(host.querySelectorAll<HTMLElement>('.print-page'));
+  host.classList.add('measuring');
+  for (const p of pages) {
+    p.style.width = `${mw}px`;
+    p.style.height = `${mh}px`;
+  }
+  host.querySelectorAll<HTMLElement>('.print-page > .slide').forEach((el) => fitSlideBody(el));
+  for (const p of pages) {
+    p.style.width = '';
+    p.style.height = '';
+  }
+  host.classList.remove('measuring');
+  // 画像を読み終えてから印刷する(未ロードのまま印刷すると空白で出る)。bg: の背景画像も対象。
+  // 壊れた画像や応答しないサーバーで印刷が永久に止まらないよう、待ちは全体10秒で打ち切る。
+  await Promise.race([
+    waitForPrintImages(host),
+    new Promise((resolve) => window.setTimeout(resolve, 10000)),
+  ]);
   window.print();
+}
+
+// #print-deck 内の <img> と inline background-image(bg: 画像)のロード完了を待つ。
+// 失敗(壊れたURL等)は resolve 扱いにして印刷自体は止めない(欠けは CORS 事前検査が警告する)。
+async function waitForPrintImages(host: HTMLElement): Promise<void> {
+  const tasks: Promise<unknown>[] = [];
+  for (const img of Array.from(host.querySelectorAll('img'))) {
+    tasks.push(img.decode().catch(() => undefined));
+  }
+  for (const el of Array.from(host.querySelectorAll<HTMLElement>('[style*="background-image"]'))) {
+    const url = /url\((['"]?)(.+?)\1\)/.exec(el.style.backgroundImage)?.[2];
+    if (!url) continue;
+    tasks.push(
+      new Promise<void>((resolve) => {
+        const im = new Image();
+        im.onload = () => resolve();
+        im.onerror = () => resolve();
+        im.src = url;
+      }),
+    );
+  }
+  await Promise.allSettled(tasks);
 }
 
 function setBusy(show: boolean, text = '', done = 0, total = 0): void {

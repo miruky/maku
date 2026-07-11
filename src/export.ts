@@ -47,6 +47,16 @@ export function pdfOrientation(W: number, H: number): 'landscape' | 'portrait' {
   return W >= H ? 'landscape' : 'portrait';
 }
 
+// 印刷用の @page ルールを生成する純関数(doPrint が <style id="print-page-size"> として注入)。
+// CSS 固定値ではブラウザ既定の用紙(レター等)になり、デッキ比(16:9 等)と紙面が一致しない。
+// ページ寸法をデッキ比で明示し、余白ゼロの縁なし1スライド=1ページにする。
+// 横長・縦長どちらの比率でもそのまま寸法へ反映される(landscape 固定にしない)。
+export function buildPrintPageStyle(meta: Record<string, string>): string {
+  const { w, h } = deckRatio(meta);
+  const H = Math.round((BASE_W * h) / w);
+  return `@page { size: ${BASE_W}px ${H}px; margin: 0; }`;
+}
+
 // デッキ・自由配置(overlay)から外部(http/https)画像のURLを収集する純関数。
 // html2canvas 系は CORS 不許可の画像を「例外を投げず黙って描かない」ため、書き出し前に
 // この一覧を fetch 検査して「画像が欠けたのに成功トースト」になる事故を防ぐ(UI配線は呼び出し側)。

@@ -695,7 +695,16 @@ body {
 }
 .slide pre .cl-hl {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  box-shadow: inset 3px 0 0 var(--accent);
+  /* 左のアクセントバーは実ボーダーで描く(html2canvas 系は box-shadow を描かないため、
+     inset シャドウだとラスタ書き出しでバーだけ消える)。字の位置が動かないよう、
+     ガター無しでは帯パディングから、ガター有りでは負マージンでバー幅3pxを相殺する。 */
+  border-left: 3px solid var(--accent);
+}
+.slide pre:not(.has-ln) .cl-hl {
+  padding-left: calc(1.1em - 3px);
+}
+.slide pre.has-ln .cl-hl {
+  margin-left: -3px;
 }
 
 .code-lang {
@@ -1010,12 +1019,14 @@ body {
 }
 .grid-cell {
   min-width: 0;
-  padding: 3cqh 2.6cqw;
+  /* 枠線は実ボーダーで描く(html2canvas 系は box-shadow を描かないため、inset リングだと
+     ラスタ書き出しで枠だけ消える)。border-box なので枠1px分を padding から引き、
+     セル内の内容位置を従来(inset リング時代)とピクセル一致させる。 */
+  padding: calc(3cqh - 1px) calc(2.6cqw - 1px);
+  border: 1px solid var(--rule);
   border-radius: 1.6cqh;
   background: color-mix(in srgb, var(--fg) 3.5%, transparent);
-  box-shadow:
-    inset 0 0 0 1px var(--rule),
-    var(--elev-1);
+  box-shadow: var(--elev-1);
 }
 .grid-cell > :first-child {
   margin-top: 0;
@@ -1318,13 +1329,18 @@ body {
 }
 .tl-node {
   position: absolute;
-  left: 0.1cqw;
-  top: 0.7cqh;
-  width: 2cqw;
-  height: 2cqw;
+  /* リングは実ボーダーで描く(html2canvas 系は box-shadow を描かないため、ラスタ書き出しで
+     リングだけ消える)。本体円(2cqw)の位置・径を変えないよう、リング幅 0.5cqw の分だけ
+     外形を広げて左上をずらす。リングは半透明なので、本体色が下に透けて濃く見えないように
+     background-clip で内側(padding-box)だけを塗る。 */
+  left: -0.4cqw;
+  top: calc(0.7cqh - 0.5cqw);
+  width: 3cqw;
+  height: 3cqw;
+  border: 0.5cqw solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 0.5cqw color-mix(in srgb, var(--accent) 20%, transparent);
+  background-clip: padding-box;
 }
 .tl-head {
   display: flex;
@@ -3043,11 +3059,31 @@ dl.g-keys dd {
 
 #print-deck {
   display: none;
+  /* テーマの文字色を明示する(.deck-root と同じ)。これが無いとアプリUIの文字色を継承して
+     しまい、暗テーマの印刷が「暗い地に暗い文字」になる(背景が塗られなかった頃は露見しな
+     かった潜在バグ。print-color-adjust で背景が塗られるようになったため必須)。 */
+  color: var(--fg, #111);
+}
+
+/* 印刷前の fit 測定用。display:none のままでは寸法が測れないため、doPrint が一時的に
+   このクラスを付けて画面外へ実体化し、各スライドに fitSlideBody を適用してから外す。
+   ページ実寸(デッキ比)は doPrint が各 .print-page の inline style で与える。 */
+#print-deck.measuring {
+  display: block;
+  position: fixed;
+  left: -99999px;
+  top: 0;
+}
+#print-deck.measuring .print-page {
+  position: relative;
+  container-type: size;
+  overflow: hidden;
 }
 
 @media print {
+  /* ページ寸法はデッキ比に合わせて doPrint が <style id="print-page-size"> の @page size で
+     注入する(CSS 固定値では frontmatter の size: に追従できない)。ここは余白ゼロだけ。 */
   @page {
-    size: landscape;
     margin: 0;
   }
   .bar,
@@ -3074,6 +3110,14 @@ dl.g-keys dd {
     page-break-after: always;
     container-type: size;
     overflow: hidden;
+    /* ブラウザの「背景のグラフィック」既定OFFでもテーマ背景・bg: 指定・表の帯などを必ず塗る。
+       これが無いと暗テーマの印刷はほぼ白紙になる(継承されるので配下全体に効く)。 */
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* 最終ページの後には改ページを置かない(置くと末尾に空白ページが1枚増える)。 */
+  .print-page:last-child {
+    page-break-after: auto;
   }
   .print-page .slide {
     border-radius: 0;
