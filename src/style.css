@@ -2458,6 +2458,82 @@ body {
   color: var(--ui-soft);
 }
 
+/* テンプレートギャラリー */
+.tpl-grid {
+  flex: 1;
+  overflow: auto;
+  padding: var(--sp-5);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--sp-4);
+  align-content: start;
+}
+
+.tpl-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--ui-bg);
+  box-shadow: 0 0 0 1px var(--ui-line);
+  transition:
+    transform 0.18s var(--ease),
+    box-shadow 0.18s var(--ease);
+}
+
+.tpl-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 0 0 1px var(--ui-accent);
+}
+
+/* 先頭スライドのライブプレビュー(.ov-thumb と同じ「実HTMLをCSS縮小」方式)。 */
+.tpl-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  container-type: size;
+  border-bottom: 1px solid var(--ui-line);
+  pointer-events: none; /* プレビュー内のリンク・コピーボタン等を誤操作させない */
+}
+
+.tpl-thumb .slide {
+  border-radius: 0;
+}
+
+.tpl-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--sp-3) var(--sp-4) 0;
+}
+
+.tpl-name {
+  font-size: var(--ts-md);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.tpl-count {
+  margin-left: 8px;
+  font-size: var(--ts-kicker);
+  font-weight: 600;
+  color: var(--ui-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.tpl-tagline {
+  font-size: var(--ts-sm);
+  color: var(--ui-soft);
+  line-height: 1.6;
+}
+
+.tpl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  margin-top: auto;
+}
+
 /* ── ガイド(ヘルプ & FAQ) ── */
 .guide {
   flex-direction: column;
@@ -2870,6 +2946,7 @@ dl.g-keys dd {
 
 .overlay:not([hidden]) .overview-grid,
 .overlay:not([hidden]) .theme-grid,
+.overlay:not([hidden]) .tpl-grid,
 .overlay:not([hidden]) .help-card {
   animation: pop-in 0.26s var(--ease) both;
 }
