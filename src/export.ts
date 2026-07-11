@@ -1,4 +1,5 @@
 import { deckRatio, type Deck } from './deck';
+import { bakeDecoGradients } from './export-deco';
 import { fitSlideBody } from './fit';
 import { escapeHtml } from './markdown';
 import { typesetMermaid } from './mermaid';
@@ -90,6 +91,20 @@ export function collectRemoteImages(
 
 type Html2Canvas = (el: HTMLElement, opts?: Record<string, unknown>) => Promise<HTMLCanvasElement>;
 
+// html2canvas-pro はクローンを描く際、grid-template-columns が cq単位(cqw等)や属性セレクタ
+// (例: .grid[style*='--cells:4'])由来の上書きに依存していると、実際のレイアウト(2×2等)通りに
+// 再現できず列崩れする(例: grid レイアウトが1×Nへ崩壊)。実DOMで確定した computed 値(絶対px)を
+// 書き出し直前に焼き込み、あいまいさを断つ(画面側は無変更。書き出し用の一時DOMだけに作用する)。
+function freezeGridTemplates(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>('*').forEach((el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'grid' || cs.display === 'inline-grid') {
+      el.style.gridTemplateColumns = cs.gridTemplateColumns;
+      el.style.gridTemplateRows = cs.gridTemplateRows;
+    }
+  });
+}
+
 async function renderSlideCanvas(
   deck: Deck,
   theme: Theme,
@@ -107,6 +122,11 @@ async function renderSlideCanvas(
   for (const [k, v] of Object.entries(themeOverrides(deck.meta))) root.style.setProperty(k, v);
   const bg = theme.vars['--bg'] ?? '#ffffff';
   root.style.background = bg;
+  // .deck-root は color: var(--fg) を持つが、この root は .deck-root クラスを付けない
+  // (角丸・box-shadow等のUIクロムを書き出しに持ち込まないため)。そのため明示しないと
+  // body { color: var(--ui-ink) } が継承され、本文色を持たない p/li 等の文字色が
+  // アプリのUIインク色に化ける(夜テーマで白文字が暗色に沈む主因)。
+  root.style.color = theme.vars['--fg'] ?? '#111';
   root.innerHTML = slideHtmlMapped(deck.slides[index]!, {
     meta: deck.meta,
     index,
@@ -131,6 +151,10 @@ async function renderSlideCanvas(
   await new Promise(requestAnimationFrame);
   // はみ出す本文は枠に収める(画面表示と同じ縮小をラスタ書き出しにも適用)。
   if (slide instanceof HTMLElement) fitSlideBody(slide);
+  // grid レイアウトの列崩れ対策(cq単位/属性セレクタ由来の解決を確定値へ焼き込む)。
+  freezeGridTemplates(root);
+  // deco 背景の巨大楕円 radial-gradient 対策(html2canvas-pro のcanvas pattern位置ずれを回避)。
+  if (slide instanceof HTMLElement && slide.dataset.deco) bakeDecoGradients(slide, W, H);
   try {
     return await html2canvas(root, {
       useCORS: true,
