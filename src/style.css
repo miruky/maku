@@ -1572,6 +1572,7 @@ body {
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
+  image-rendering: high-quality;
 }
 .media-left .media-fig {
   border-right: 1px solid var(--rule);

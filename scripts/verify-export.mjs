@@ -297,8 +297,12 @@ async function runOne(pw, browser, fixture, theme, size) {
     });
     // 真値スクショにアプリのUI(進捗バー・カウンタ・角丸・リング影)が写り込むと
     // 全形式に一律の系統誤差(2〜6%)が乗るため、撮影中だけ消す。書き出し画には元々写らない。
+    // #toast-wrap も同様(pdf/pptx/png/html を連続ダウンロードした直後に print を撮ると、
+    // 「書き出しました」トーストが消える前の2.9秒以内に重なって写り込み、overlay 図形の
+    // 位置ズレと見間違う偽陽性の主因になっていた。実際の座標は truth と一致している)。
     await page.addStyleTag({
-      content: '.deck-foot,.nav{display:none!important}.deck-root{border-radius:0!important;box-shadow:none!important}',
+      content:
+        '.deck-foot,.nav,#toast-wrap{display:none!important}.deck-root{border-radius:0!important;box-shadow:none!important}',
     });
     await settleStage(page);
     // 初回スライドの fit はフォント/数式ロード前の測定値が残ることがある(スライド2以降は
