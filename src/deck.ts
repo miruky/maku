@@ -87,6 +87,9 @@ export interface Slide {
   // <!-- anim: rise|fade|fly|zoom|wipe|auto|off --> で、このスライドの段階表示フラグメント/入場の
   // 演出を上書き(無指定はデッキ既定 anim:、それも無ければ従来どおり rise)。値は許可リストで検証する。
   anim?: string;
+  // <!-- deco: aurora|dots|… --> で、このスライドの背景装飾を上書き(無指定はデッキ既定 deco:、
+  // それも無ければ無装飾)。'none' で個別解除。値は許可リストで検証する。
+  deco?: string;
 }
 
 // 受理するスライド遷移の種類。
@@ -105,6 +108,19 @@ export function resolveAnim(slide: Slide, meta: Record<string, string>): string 
   const raw = (slide.anim ?? meta.anim ?? '').trim().toLowerCase();
   if (!(ANIM_EFFECTS as readonly string[]).includes(raw)) return '';
   return raw === 'none' ? 'off' : raw;
+}
+
+// 受理する背景装飾(deco)。none=無装飾(既定)。CSS は .slide[data-deco=…] でこれを分岐する。
+// 描画は html2canvas 安全域(linear/radial/repeating gradient・SVG data-URI)だけで行う前提。
+export const DECO_STYLES = ['none', 'aurora', 'mesh', 'dots', 'grid', 'stripes', 'wave', 'seigaiha', 'paper', 'glass', 'corner', 'ribbon', 'rings', 'blocks', 'spotlight', 'frame', 'gradient'] as const;
+export type DecoStyle = (typeof DECO_STYLES)[number];
+
+// スライドの背景装飾を解決する。スライド個別(<!-- deco: … -->)→ デッキ既定(frontmatter deco:)
+// の順。'none'/不正値/未指定は '' を返し、呼び出し側は data-deco を出さない(=従来どおり無装飾)。
+export function resolveDeco(slide: Pick<Slide, 'deco'>, meta: Record<string, string>): string {
+  const raw = (slide.deco ?? meta.deco ?? '').trim().toLowerCase();
+  if (!(DECO_STYLES as readonly string[]).includes(raw)) return '';
+  return raw === 'none' ? '' : raw;
 }
 
 // frontmatter の size:/ratio:/aspect: からデッキの縦横比を得る。"16:9"・"4:3"・"16x9"・
@@ -344,6 +360,7 @@ function parseSlide(raw: SourceLine[]): Slide {
   let autoslide: number | undefined;
   let hidden: boolean | undefined;
   let anim: string | undefined;
+  let deco: string | undefined;
   const classes: string[] = [];
   const kept: SourceLine[] = [];
   // 単独行マーカー(<!-- key --> など)は、次に来る本文ブロックに紐づける。
@@ -373,6 +390,7 @@ function parseSlide(raw: SourceLine[]): Slide {
         setAutoslide: (ms) => (autoslide = ms),
         setHidden: () => (hidden = true),
         setAnim: (v) => (anim = v),
+        setDeco: (v) => (deco = v),
       });
       continue;
     }
@@ -502,6 +520,7 @@ function parseSlide(raw: SourceLine[]): Slide {
     autoslide,
     hidden,
     anim,
+    deco,
   };
 }
 
@@ -666,6 +685,7 @@ interface DirectiveSink {
   setAutoslide: (ms: number) => void;
   setHidden: () => void;
   setAnim: (v: string) => void;
+  setDeco: (v: string) => void;
 }
 
 function applyDirective(body: string, sink: DirectiveSink): void {
@@ -678,6 +698,8 @@ function applyDirective(body: string, sink: DirectiveSink): void {
       sink.setTransition(value.toLowerCase());
     } else if (key === 'anim' && (ANIM_EFFECTS as readonly string[]).includes(value.toLowerCase())) {
       sink.setAnim(value.toLowerCase());
+    } else if (key === 'deco' && (DECO_STYLES as readonly string[]).includes(value.toLowerCase())) {
+      sink.setDeco(value.toLowerCase());
     } else if (key === 'footer') sink.setFooter(value);
     else if (key === 'header') sink.setHeader(value);
     else if (key === 'paginate') sink.setPaginate(/^(true|on|yes|1)$/i.test(value));

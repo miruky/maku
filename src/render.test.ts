@@ -269,3 +269,32 @@ describe('登場アニメ data-anim', () => {
     expect(slideHtml(deck.slides[0]!, ctx)).toContain('data-anim="fade"');
   });
 });
+
+describe('背景装飾 data-deco', () => {
+  it('deco 指定スライドは .slide に data-deco を出す(slideHtml/slideHtmlMapped 双方)', () => {
+    const s = slide('<!-- deco: aurora -->\n# x');
+    expect(slideHtml(s)).toContain('data-deco="aurora"');
+    expect(slideHtmlMapped(s)).toContain('data-deco="aurora"');
+  });
+  it('無指定では data-deco を出さない(従来どおり無装飾)', () => {
+    expect(slideHtml(slide('# x'))).not.toContain('data-deco');
+    expect(slideHtmlMapped(slide('# x'))).not.toContain('data-deco');
+  });
+  it('許可リスト外の不正値では data-deco を出さない', () => {
+    const s = slide('<!-- deco: evil"onload -->\n# x');
+    expect(slideHtml(s)).not.toContain('data-deco');
+    expect(slideHtmlMapped(s)).not.toContain('data-deco');
+  });
+  it('frontmatter deco: が ctx.meta 経由で既定になる', () => {
+    const deck = parseDeck('---\ndeco: mesh\n---\n\n# x');
+    const ctx = { meta: deck.meta, index: 0, total: 1 };
+    expect(slideHtml(deck.slides[0]!, ctx)).toContain('data-deco="mesh"');
+    expect(slideHtmlMapped(deck.slides[0]!, ctx)).toContain('data-deco="mesh"');
+  });
+  it("スライドの 'none' が frontmatter 既定を解除し属性を出さない", () => {
+    const deck = parseDeck('---\ndeco: mesh\n---\n\n<!-- deco: none -->\n# x');
+    const ctx = { meta: deck.meta, index: 0, total: 1 };
+    expect(slideHtml(deck.slides[0]!, ctx)).not.toContain('data-deco');
+    expect(slideHtmlMapped(deck.slides[0]!, ctx)).not.toContain('data-deco');
+  });
+});
