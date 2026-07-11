@@ -124,47 +124,50 @@ export function groupConsecutiveSegments(lineOfChar: number[]): { start: number;
 // box-decoration-break: clone(CSS)で行ごとに独立した背景・角丸が描かれるが、
 // html2canvas-pro はこの CSS プロパティを解釈できず、全行をまたぐ外接矩形1枚の
 // 背景を敷いてしまい文字に重なってしまう(layouts 等の複数行コード/ハイライトで発生)。
-// 書き出し用のオフスクリーンDOMだけを対象に、行ごとに独立した同タグ要素へ分解してから
-// html2canvas に渡すことで、box-decoration-break と同じ見た目をラスタでも再現する
-// (画面側のCSS・DOMには一切触れない)。
-// 対応するのは子ノードが単一のテキストノードだけの単純な場合のみ(mark 内に **強調** 等の
-// ネストしたインライン要素がある場合は非対応で元のまま=退行させない、安全側に倒す)。
+//
+// 過去の実装は「行ごとに独立した同タグ要素へ分解してから html2canvas に渡す」方式
+// (box-decoration-break の DOM ポリフィル)だったが、html2canvas-pro には
+// 「同一親を持つインライン要素が改行をまたいで2つ以上に分かれる」DOM 形そのものに対する
+// 別の重大な既知不具合があり(分解の仕方・タグ名・区切り文字の有無に関わらず発生する。
+// 検証済み: overflow-wrap の値、display:inline-block化、別タグ化、ゼロ幅スペース/実スペースの
+// 挿入のいずれでも回避できない)、対象要素の背景だけでなく先行するテキスト/strong/em ごと
+// 消え、背景チップが段落全幅に間延びする形で描画が壊れる。DOM 構造を分解する限りこの不具合を
+// 避けられないため、本関数は方針を変える: 元の要素(単一のタグ・単一のテキストノード)は
+// 一切分解せず、背景だけを透明にし(`background: none`)、実測した行ごとのフラグメント矩形
+// (`el.getClientRects()`。box-decoration-break: clone 込みでブラウザが計算した「行ごとに
+// 独立した」矩形がそのまま得られる)に絶対配置の背景 div を敷く。これで:
+//   - 文字そのものは元の単一要素のまま(html2canvas は「複数行に分かれた1個のテキスト」
+//     という、素通りできる通常のケースしか扱わずに済む → 例の不具合を踏まない)。
+//   - 背景の色・角丸・行ごとの独立(クローンと同じ見た目)は自前の div で正確に再現できる。
 // フェンスコードブロック(<pre><code>)内の code は対象外(行範囲ハイライトは既に
 // <div class="cl">ごとの独立要素で解決済み。background:none で背景も持たないため、
-// このバグの対象にならない。改行を含む複数行テキストを誤って分割しないよう明示的に除外する)。
-function splitWrappedInlineDecorations(root: HTMLElement): void {
-  const range = document.createRange();
+// このバグの対象にならない)。
+export function splitWrappedInlineDecorations(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>('code, mark').forEach((el) => {
     if (el.tagName === 'CODE' && el.closest('pre')) return;
-    if (el.getClientRects().length <= 1) return; // 折り返していなければ何もしない
-    if (el.childNodes.length !== 1 || el.firstChild?.nodeType !== Node.TEXT_NODE) return;
-    const textNode = el.firstChild as Text;
-    const text = textNode.data;
-    if (!text) return;
-    // 1文字ずつ Range で位置を取り、top が変わったところを行の切れ目とみなす。
-    const lineOfChar: number[] = [];
-    let currentTop: number | null = null;
-    let lineIdx = -1;
-    for (let i = 0; i < text.length; i += 1) {
-      range.setStart(textNode, i);
-      range.setEnd(textNode, i + 1);
-      const r = range.getClientRects()[0];
-      const top = r ? r.top : null;
-      if (top !== null && (currentTop === null || Math.abs(top - currentTop) > 1)) {
-        lineIdx += 1;
-        currentTop = top;
-      }
-      lineOfChar.push(Math.max(lineIdx, 0));
+    const rects = el.getClientRects();
+    if (rects.length <= 1) return; // 折り返していなければ何もしない(背景はそのままでよい)
+    const slide = el.closest<HTMLElement>('.slide');
+    if (!slide) return;
+    // .slide を明示的なスタッキングコンテキストにする(position は CSS で absolute 済み)。
+    // これにより、これから敷く背景 div を z-index:-1 で「.slide 自身の背景の上・
+    // 本文(z-index:auto の通常フロー)の下」に確実に沈められる
+    // (position:absolute の子は既定では z-index:auto でも通常フロー内容より手前に
+    // 描かれてしまうため、負の z-index による明示的な繰り下げが必要)。
+    if (slide.style.zIndex === '') slide.style.zIndex = '0';
+    const slideBox = slide.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const bg = cs.backgroundColor;
+    const radius = cs.borderRadius;
+    for (const r of Array.from(rects)) {
+      const bgEl = document.createElement('div');
+      bgEl.style.cssText =
+        `position:absolute;left:${r.left - slideBox.left}px;top:${r.top - slideBox.top}px;` +
+        `width:${r.width}px;height:${r.height}px;background:${bg};border-radius:${radius};` +
+        `z-index:-1;pointer-events:none;`;
+      slide.appendChild(bgEl);
     }
-    const segments = groupConsecutiveSegments(lineOfChar);
-    if (segments.length <= 1) return; // 実際には複数行に分かれなかった(安全側)
-    const frag = document.createDocumentFragment();
-    for (const seg of segments) {
-      const clone = el.cloneNode(false) as HTMLElement;
-      clone.textContent = text.slice(seg.start, seg.end);
-      frag.appendChild(clone);
-    }
-    el.replaceWith(frag);
+    el.style.background = 'none';
   });
 }
 

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { Deck, Slide } from './deck';
 import type { Overlay } from './overlay';
@@ -9,6 +10,7 @@ import {
   groupConsecutiveSegments,
   pdfOrientation,
   slideImageName,
+  splitWrappedInlineDecorations,
 } from './export';
 
 // collectRemoteImages 用の最小スライドを作るヘルパ(必要な項目だけ上書き)。
@@ -263,5 +265,75 @@ describe('groupConsecutiveSegments', () => {
       { start: 1, end: 5 },
       { start: 5, end: 7 },
     ]);
+  });
+});
+
+// splitWrappedInlineDecorations 本体の「実測した行境界どおりに折り返す」部分は
+// getClientRects (実レイアウト)に依存するため、DOM 非依存のユニットテストでは検証できない
+// (実機の目視+ハーネスで確認する)。ここでは getClientRects/getBoundingClientRect を
+// 差し替えて「折り返し検出→背景を透明化→行ごとに背景divを敷く」制御フローだけを検証する
+// (html2canvas-pro が隣接する code/mark クローンの改行またぎを誤描画する不具合を踏まないよう、
+// DOM を分解せず単一要素のまま背景だけをオーバーレイする方式であることの回帰テスト)。
+function makeRect(x: number, y: number, width: number, height: number): DOMRect {
+  return {
+    x,
+    y,
+    width,
+    height,
+    top: y,
+    left: x,
+    right: x + width,
+    bottom: y + height,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
+describe('splitWrappedInlineDecorations', () => {
+  it('折り返していなければ何もしない(背景・DOMともに無変更)', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div class="slide"><p><code style="background-color: rgb(1, 2, 3);">abc</code></p></div>';
+    const code = root.querySelector<HTMLElement>('code')!;
+    code.getClientRects = () => [makeRect(0, 0, 10, 10)] as unknown as DOMRectList;
+    splitWrappedInlineDecorations(root);
+    expect(code.style.background).toBe('');
+    expect(root.querySelectorAll('.slide > div')).toHaveLength(0);
+  });
+
+  it('折り返している code は背景を透明にし、行ごとの矩形に背景divを敷く(要素自体は分解しない)', () => {
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<div class="slide"><p><code style="background-color: rgb(9, 9, 9); border-radius: 5px;">これはインラインコードです</code></p></div>';
+    const slide = root.querySelector<HTMLElement>('.slide')!;
+    const code = root.querySelector<HTMLElement>('code')!;
+    slide.getBoundingClientRect = () => makeRect(100, 50, 800, 400);
+    code.getClientRects = () =>
+      [makeRect(200, 60, 90, 20), makeRect(100, 90, 40, 20)] as unknown as DOMRectList;
+    splitWrappedInlineDecorations(root);
+    // 元の要素は分解されず、背景だけが消える(html2canvas-pro の隣接クローン誤描画を回避)。
+    expect(root.querySelectorAll('code')).toHaveLength(1);
+    expect(code.textContent).toBe('これはインラインコードです');
+    expect(code.style.background).toBe('none');
+    // .slide がスタッキングコンテキストになり、行ごとの背景divが2枚敷かれる。
+    expect(slide.style.zIndex).toBe('0');
+    const overlays = Array.from(slide.querySelectorAll<HTMLElement>(':scope > div'));
+    expect(overlays).toHaveLength(2);
+    expect(overlays[0]!.style.position).toBe('absolute');
+    expect(overlays[0]!.style.left).toBe('100px'); // 200 - 100(slideのleft)
+    expect(overlays[0]!.style.top).toBe('10px'); // 60 - 50
+    expect(overlays[0]!.style.width).toBe('90px');
+    expect(overlays[0]!.style.height).toBe('20px');
+    expect(overlays[0]!.style.zIndex).toBe('-1');
+    expect(overlays[1]!.style.left).toBe('0px'); // 100 - 100
+    expect(overlays[1]!.style.top).toBe('40px'); // 90 - 50
+  });
+
+  it('フェンスコードブロック(<pre><code>)内は対象外(背景を持たないため)', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div class="slide"><pre><code style="background-color: rgb(1, 1, 1);">a\nb</code></pre></div>';
+    const code = root.querySelector<HTMLElement>('code')!;
+    code.getClientRects = () => [makeRect(0, 0, 10, 10), makeRect(0, 10, 10, 10)] as unknown as DOMRectList;
+    splitWrappedInlineDecorations(root);
+    expect(code.style.background).toBe('');
+    expect(root.querySelectorAll('.slide > div')).toHaveLength(0);
   });
 });
