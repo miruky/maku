@@ -2458,6 +2458,83 @@ body {
   color: var(--ui-soft);
 }
 
+/* 背景装飾(deco)ピッカー。チップの中身は小さな .slide 要素で、deco CSS がそのまま効く
+   (container-type で cqw/cqh がチップ寸法に解決される)。色は現在テーマの変数に追従。 */
+.deco-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--ui-line);
+  overflow-x: auto;
+  flex: none;
+}
+
+.deco-row-label {
+  flex: none;
+  align-self: center;
+  margin-right: var(--sp-2);
+  font-size: var(--ts-kicker);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--ui-soft);
+  white-space: nowrap;
+}
+
+.deco-chip {
+  flex: none;
+  width: 84px;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.deco-chip-prev {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  container-type: size;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--ui-line);
+  transition:
+    transform 0.18s var(--ease),
+    box-shadow 0.18s var(--ease);
+  pointer-events: none;
+}
+
+.deco-chip:hover .deco-chip-prev {
+  transform: translateY(-2px);
+}
+
+.deco-chip.on .deco-chip-prev {
+  box-shadow: 0 0 0 2px var(--ui-accent);
+}
+
+/* チップ内の .slide は装飾レイヤの土台としてだけ使う(本文なし・影や余白は不要)。 */
+.deco-chip-prev .slide {
+  padding: 0;
+  box-shadow: none;
+}
+
+.deco-chip-name {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--ui-soft);
+  white-space: nowrap;
+}
+
+.deco-chip.on .deco-chip-name {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+
 /* テンプレートギャラリー */
 .tpl-grid {
   flex: 1;

@@ -1,6 +1,6 @@
 import './style.css';
-import { deckRatio, deleteStartWithMarkers, parseDeck, setBlockMarker, slideRanges, stripRevealDirectiveLines, type BlockMarker, type Deck, type RevealMode } from './deck';
-import { blockToMd } from './edit';
+import { DECO_STYLES, deckRatio, deleteStartWithMarkers, parseDeck, setBlockMarker, slideRanges, stripRevealDirectiveLines, type BlockMarker, type Deck, type RevealMode } from './deck';
+import { blockToMd, upsertFrontmatterKey } from './edit';
 import {
   collectRemoteImages,
   deckFilename,
@@ -280,6 +280,7 @@ app.innerHTML = `
       <input id="theme-search" type="search" placeholder="色名で絞り込み" aria-label="テーマ検索" />
       <button class="mini" data-close="theme-modal">閉じる</button>
     </div>
+    <div class="deco-row" id="deco-row" role="group" aria-label="背景装飾"></div>
     <div class="theme-grid" id="theme-grid"></div>
   </div>
 
@@ -420,6 +421,8 @@ theme: ai-hiru-mincho
         <section class="g-sec" id="g-theme">
           <h3>テーマ</h3>
           <p><b>T</b> キー、またはツールバーのテーマボタンで <b>264種類</b>から選べます(色名で検索可)。選んだテーマはURLに乗るので、リンクを共有すれば同じ見た目で開けます。本文・リンク・小見出しの配色は全テーマで <b>WCAG AA</b>(コントラスト比4.5以上)を満たします。</p>
+          <p><b>背景装飾(deco)</b> … テーマ選択の上の「背景装飾」チップで、全スライドに飾り(16種類)を敷けます。色はテーマに追従し、書き出し(PDF / PPTX / PNG)にもそのまま乗ります。記法では frontmatter に <code>deco: aurora</code>、スライド個別には <code>&lt;!-- deco: … --&gt;</code>。</p>
+          <p class="g-note">値: none / aurora / mesh / dots / grid / stripes / wave / seigaiha / paper / glass / corner / ribbon / rings / blocks / spotlight / frame / gradient</p>
         </section>
 
         <section class="g-sec" id="g-export">
@@ -2378,6 +2381,7 @@ $('overview').addEventListener('click', () => {
 });
 $('theme-btn').addEventListener('click', () => {
   buildThemeGrid();
+  updateDecoRow(); // 現在の deco: に合わせてチップのハイライトを揃える
   toggle('theme-modal', true);
 });
 $('template-btn').addEventListener('click', () => {
@@ -2834,6 +2838,67 @@ function buildThemeGrid(filter = ''): void {
 $<HTMLInputElement>('theme-search').addEventListener('input', (e) =>
   buildThemeGrid((e.target as HTMLInputElement).value),
 );
+
+// ── 背景装飾(deco)ピッカー ──
+// テーマモーダルの検索欄の下に「なし+16種」のチップを並べる。ミニプレビューは小さな .slide
+// 要素に data-deco を付け、deco CSS(var(--accent) 等参照)をそのまま効かせる。theme-modal は
+// deck-root 配下にあるため、色・明暗([data-theme-dark])は現在テーマへ自動追従する。
+const DECO_NAMES: Record<string, string> = {
+  none: 'なし',
+  aurora: 'オーロラ',
+  mesh: 'メッシュ',
+  dots: 'ドット',
+  grid: '方眼',
+  stripes: 'ストライプ',
+  wave: '波',
+  seigaiha: '青海波',
+  paper: '紙',
+  glass: 'ガラス',
+  corner: 'コーナー',
+  ribbon: 'リボン',
+  rings: 'リング',
+  blocks: 'ブロック',
+  spotlight: 'スポットライト',
+  frame: 'フレーム',
+  gradient: 'グラデーション',
+};
+// 現在のデッキ既定 deco(frontmatter)。不正値・未指定は「なし」に丸めて表示する。
+function currentDeco(): string {
+  const raw = (currentMeta.deco ?? 'none').trim().toLowerCase();
+  return (DECO_STYLES as readonly string[]).includes(raw) ? raw : 'none';
+}
+function updateDecoRow(): void {
+  const cur = currentDeco();
+  $('deco-row')
+    .querySelectorAll<HTMLButtonElement>('.deco-chip')
+    .forEach((c) => {
+      c.classList.toggle('on', c.dataset.deco === cur);
+      c.setAttribute('aria-pressed', String(c.dataset.deco === cur));
+    });
+}
+{
+  const row = $('deco-row');
+  const label = document.createElement('span');
+  label.className = 'deco-row-label';
+  label.textContent = '背景装飾';
+  row.appendChild(label);
+  for (const id of DECO_STYLES) {
+    const chip = document.createElement('button');
+    chip.className = 'deco-chip';
+    chip.dataset.deco = id;
+    chip.type = 'button';
+    chip.innerHTML = `<span class="deco-chip-prev"><span class="slide" data-deco="${id}" aria-hidden="true"></span></span><span class="deco-chip-name">${DECO_NAMES[id] ?? id}</span>`;
+    chip.addEventListener('click', () => {
+      commitEdit(); // 進行中の直接編集を確定してから原稿を書き換える
+      // frontmatter の deco: を upsert(none は行削除)。rebuild で全スライドに即反映し、
+      // localStorage 保存と取り消し履歴(scheduleSnapshot)にも既存経路で乗る。
+      mdInput.value = upsertFrontmatterKey(mdInput.value, 'deco', id);
+      rebuild(true);
+      updateDecoRow();
+    });
+    row.appendChild(chip);
+  }
+}
 
 // ── テンプレートギャラリー ──
 // 原稿の全置換(テンプレ/サンプル読み込み)前の確認。置換は Ctrl/⌘+Z で戻せる旨も添える。

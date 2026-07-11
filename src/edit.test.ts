@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { renderMarkdown } from './markdown';
-import { blockToMd } from './edit';
+import { parseDeck } from './deck';
+import { blockToMd, upsertFrontmatterKey } from './edit';
 
 // Markdown → 描画HTML → Markdown が安定する(往復しても変わらない)ことを確かめる。
 function first(md: string): Element {
@@ -124,5 +125,74 @@ describe('blockToMd(view → md)', () => {
     b2.textContent = '常';
     p.appendChild(b2);
     expect(blockToMd(p)).toBe('本文です');
+  });
+});
+
+describe('upsertFrontmatterKey(frontmatter の追加・置換・削除)', () => {
+  const doc = '---\ntitle: 提案\ntheme: ai-hiru-mincho\n---\n\n# 表紙\n';
+
+  it('既存キーの行を置換する', () => {
+    expect(upsertFrontmatterKey('---\ndeco: dots\n---\n\n# A\n', 'deco', 'aurora')).toBe(
+      '---\ndeco: aurora\n---\n\n# A\n',
+    );
+  });
+
+  it('キーが無ければ閉じ --- の直前に追加する', () => {
+    expect(upsertFrontmatterKey(doc, 'deco', 'aurora')).toBe(
+      '---\ntitle: 提案\ntheme: ai-hiru-mincho\ndeco: aurora\n---\n\n# 表紙\n',
+    );
+  });
+
+  it('frontmatter が無い文書には先頭に新設する', () => {
+    expect(upsertFrontmatterKey('# 表紙\n\n本文\n', 'deco', 'aurora')).toBe(
+      '---\ndeco: aurora\n---\n\n# 表紙\n\n本文\n',
+    );
+    expect(upsertFrontmatterKey('', 'deco', 'aurora')).toBe('---\ndeco: aurora\n---\n\n');
+  });
+
+  it("value='none' は既存キー行を削除する", () => {
+    expect(upsertFrontmatterKey('---\ntitle: t\ndeco: dots\n---\n\n# A\n', 'deco', 'none')).toBe(
+      '---\ntitle: t\n---\n\n# A\n',
+    );
+  });
+
+  it("value='none' でキー行が無ければ無変更(frontmatter の有無どちらも)", () => {
+    expect(upsertFrontmatterKey(doc, 'deco', 'none')).toBe(doc);
+    expect(upsertFrontmatterKey('# A\n', 'deco', 'none')).toBe('# A\n');
+  });
+
+  it('空値も削除として扱う', () => {
+    expect(upsertFrontmatterKey('---\ndeco: dots\n---\n\n# A\n', 'deco', '')).toBe('---\n---\n\n# A\n');
+  });
+
+  it('大文字・空白ゆれの既存行も同じキーとして置換する(deck.ts は小文字化して取り込む)', () => {
+    expect(upsertFrontmatterKey('---\nDeco : dots\n---\n\n# A\n', 'deco', 'grid')).toBe(
+      '---\ndeco: grid\n---\n\n# A\n',
+    );
+  });
+
+  it('重複キー行は1本にまとめる(後勝ち取り込みで値が割れないように)', () => {
+    expect(upsertFrontmatterKey('---\ndeco: dots\ntitle: t\ndeco: wave\n---\n\n# A\n', 'deco', 'aurora')).toBe(
+      '---\ndeco: aurora\ntitle: t\n---\n\n# A\n',
+    );
+  });
+
+  it('本文中の --- 区切りや deco: と書かれた本文行には触れない', () => {
+    const md = '---\ntitle: t\n---\n\n# A\n\n---\n\ndeco: これは本文\n';
+    expect(upsertFrontmatterKey(md, 'deco', 'aurora')).toBe(
+      '---\ntitle: t\ndeco: aurora\n---\n\n# A\n\n---\n\ndeco: これは本文\n',
+    );
+  });
+
+  it('閉じの無い先頭 --- は frontmatter とみなさず、新設側に倒す(deck.ts と同じ判定)', () => {
+    expect(upsertFrontmatterKey('# A', 'deco', 'aurora')).toBe('---\ndeco: aurora\n---\n\n# A');
+  });
+
+  it('書き換え結果を parseDeck が正しく取り込む(統合往復)', () => {
+    const set = upsertFrontmatterKey(doc, 'deco', 'aurora');
+    expect(parseDeck(set).meta.deco).toBe('aurora');
+    const cleared = upsertFrontmatterKey(set, 'deco', 'none');
+    expect(parseDeck(cleared).meta.deco).toBeUndefined();
+    expect(cleared).toBe(doc);
   });
 });
