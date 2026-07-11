@@ -10,6 +10,7 @@ import {
   groupConsecutiveSegments,
   pdfOrientation,
   slideImageName,
+  slideNeedsLosslessImage,
   splitWrappedInlineDecorations,
 } from './export';
 
@@ -120,6 +121,39 @@ describe('buildPrintPageStyle', () => {
     expect(buildPrintPageStyle({ size: 'banana' })).toBe(
       '@page { size: 1280px 720px; margin: 0; }',
     );
+  });
+});
+
+describe('slideNeedsLosslessImage', () => {
+  it('```qr フェンスを含むスライドは true(JPEGノイズでスキャン不能化するリスクを避ける)', () => {
+    const slide = makeSlide({ content: '# 見出し\n\n```qr\nhttps://example.com\n```\n' });
+    expect(slideNeedsLosslessImage(slide)).toBe(true);
+  });
+
+  it('~~~qr フェンス(チルダ)・大文字・末尾の余分な空白も検出する', () => {
+    expect(slideNeedsLosslessImage(makeSlide({ content: '~~~qr  \nhello\n~~~' }))).toBe(true);
+    expect(slideNeedsLosslessImage(makeSlide({ content: '```QR\nhello\n```' }))).toBe(true);
+    expect(slideNeedsLosslessImage(makeSlide({ content: '  ```qr\nhello\n```' }))).toBe(true);
+  });
+
+  it('QR を含まないスライドは false', () => {
+    expect(slideNeedsLosslessImage(makeSlide({ content: '# ただの本文\n\n図表もコードもなし' }))).toBe(false);
+  });
+
+  it('似た名前の言語(```qrcode 等)は誤検出しない', () => {
+    expect(slideNeedsLosslessImage(makeSlide({ content: '```qrcode\nhello\n```' }))).toBe(false);
+  });
+
+  it('他言語のコードブロックは false', () => {
+    expect(slideNeedsLosslessImage(makeSlide({ content: '```js\nconsole.log(1)\n```' }))).toBe(false);
+  });
+
+  it('split の各段(columns)の QR も検出する', () => {
+    const slide = makeSlide({
+      layout: 'split',
+      columns: ['本文だけ', '```qr\nhttps://example.com\n```'],
+    });
+    expect(slideNeedsLosslessImage(slide)).toBe(true);
   });
 });
 

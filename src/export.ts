@@ -1,4 +1,4 @@
-import { deckRatio, type Deck } from './deck';
+import { deckRatio, type Deck, type Slide } from './deck';
 import { bakeDecoGradients, bakeDecoPseudoBackground } from './export-deco';
 import { fitSlideBody } from './fit';
 import { escapeHtml } from './markdown';
@@ -89,6 +89,18 @@ export function collectRemoteImages(
   return out;
 }
 
+// スライドに QR コード(```qr フェンス)が含まれるかどうかを判定する純関数。
+// PDF/PPTX は既定でスライド画像を JPEG(非可逆)で埋め込み容量を抑えているが、
+// QR は隣接モジュールの境界がわずかに滲むだけでスキャン不能になり得るため、
+// QR を含むスライドだけは PNG(可逆)で埋め込む(含まないスライドは従来通り JPEG のまま)。
+// 判定はレンダリング結果の DOM ではなく元の Markdown(```qr フェンスの有無)で行う
+// (exportPdf/exportPptx が実際に持っている deck.slides から、DOM を作らずに判定できる)。
+const QR_FENCE_RE = /^\s*(?:```|~~~)\s*qr(?:\s.*)?$/im;
+export function slideNeedsLosslessImage(slide: Pick<Slide, 'content' | 'columns'>): boolean {
+  const md = [slide.content, ...(slide.columns ?? [])].join('\n');
+  return QR_FENCE_RE.test(md);
+}
+
 type Html2Canvas = (el: HTMLElement, opts?: Record<string, unknown>) => Promise<HTMLCanvasElement>;
 
 // html2canvas-pro はクローンを描く際、grid-template-columns が cq単位(cqw等)や属性セレクタ
@@ -102,6 +114,39 @@ function freezeGridTemplates(root: HTMLElement): void {
       el.style.gridTemplateColumns = cs.gridTemplateColumns;
       el.style.gridTemplateRows = cs.gridTemplateRows;
     }
+  });
+}
+
+// QRカード(.qr-block svg)は <svg> 要素自身に padding/background/border-radius/box-shadow を
+// 当てて「白カード+枠」の見た目を作っている(CSS: .qr-block svg { padding:2cqmin;
+// background:#fff; border-radius:6px; box-shadow:… }。svg 自体も内部に viewBox 全体を
+// 塗る白い <rect> を持つ二重構造)。html2canvas-pro は <svg> のような置換要素に直接当てた
+// padding を正しく扱えず、QR パターン(svgの中身)がカードの内側基準ではなく外枠基準の
+// 位置にずれて描かれる(右・下に約 padding 分ずれる。カード自体の背景・角丸・影の位置は
+// 正しい)。書き出し用のオフスクリーンDOMだけを対象に、カードの見た目(padding・背景・
+// 角丸・影)を素の <div> ラッパーへ移し、svg 自体は無装飾のまま等倍で内側に置くことで
+// 回避する(画面側のCSS・DOMには一切触れない。見た目の総サイズ・位置は不変)。
+function fixQrCardPadding(root: HTMLElement): void {
+  root.querySelectorAll<SVGElement>('.qr-block svg').forEach((svg) => {
+    const el = svg as unknown as HTMLElement;
+    const cs = getComputedStyle(el);
+    if (!cs.padding || parseFloat(cs.padding) === 0) return; // パディングが無ければ対象外
+    const rect = svg.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return;
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText =
+      `box-sizing:border-box;width:${rect.width}px;height:${rect.height}px;` +
+      `padding:${cs.padding};background:${cs.backgroundColor};border-radius:${cs.borderRadius};` +
+      `box-shadow:${cs.boxShadow};display:block;`;
+    svg.replaceWith(wrapper);
+    wrapper.appendChild(svg);
+    svg.style.setProperty('width', '100%');
+    svg.style.setProperty('height', 'auto');
+    svg.style.setProperty('padding', '0');
+    svg.style.setProperty('background', 'none');
+    svg.style.setProperty('border-radius', '0');
+    svg.style.setProperty('box-shadow', 'none');
+    svg.style.setProperty('display', 'block');
   });
 }
 
@@ -221,6 +266,8 @@ async function renderSlideCanvas(
   // box-decoration-break を解釈できないため、行ごとに独立した要素へ分解する)。
   // fitSlideBody 後(最終レイアウト確定後)・html2canvas 前に行う必要がある。
   splitWrappedInlineDecorations(root);
+  // QRカードの画像ズレ対策(html2canvas-pro が svg 自身の padding を誤って扱う)。
+  fixQrCardPadding(root);
   // grid レイアウトの列崩れ対策(cq単位/属性セレクタ由来の解決を確定値へ焼き込む)。
   freezeGridTemplates(root);
   // deco 背景の巨大楕円 radial-gradient 対策(html2canvas-pro のcanvas pattern位置ずれを回避)。
@@ -271,7 +318,13 @@ export async function exportPdf(
   for (let i = 0; i < deck.slides.length; i += 1) {
     const canvas = await renderSlideCanvas(deck, theme, i, html2canvas, W, H, overlay);
     if (i > 0) pdf.addPage([W, H], orientation);
-    pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, W, H);
+    // QR を含むスライドだけ PNG(可逆)で埋め込む(モジュール境界のJPEGノイズでスキャン
+    // 不能になるのを防ぐ)。他のスライドは従来通り JPEG で容量を抑える。
+    if (slideNeedsLosslessImage(deck.slides[i]!)) {
+      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, W, H);
+    } else {
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, W, H);
+    }
     onProgress?.(i + 1, deck.slides.length);
   }
   pdf.save(`${deckFilename(deck.meta)}.pdf`);
@@ -465,7 +518,12 @@ export async function exportPptx(
     const slide = pres.addSlide();
     // 背景は必ず不透過で塗られるため透過は不要。JPEG(PDFと同品質)で容量を大幅に抑える
     // (PNG だと数十枚デッキの .pptx が数十MBに膨張し、Googleスライド取込も遅くなる)。
-    slide.addImage({ data: canvas.toDataURL('image/jpeg', 0.94), x: 0, y: 0, w: '100%', h: '100%' });
+    // ただし QR を含むスライドだけは PNG(可逆)にする(モジュール境界のJPEGノイズで
+    // スキャン不能になるのを防ぐ。他のスライドの容量には影響しない)。
+    const imgData = slideNeedsLosslessImage(deck.slides[i]!)
+      ? canvas.toDataURL('image/png')
+      : canvas.toDataURL('image/jpeg', 0.94);
+    slide.addImage({ data: imgData, x: 0, y: 0, w: '100%', h: '100%' });
     const notes = deck.slides[i]!.notes;
     if (notes) slide.addNotes(notes);
     onProgress?.(i + 1, deck.slides.length);
