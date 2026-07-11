@@ -33,8 +33,49 @@ export function deckFilename(meta: Record<string, string>): string {
 }
 
 // 単一スライド画像のファイル名。番号はゼロ埋めして並び順を保つ。
-export function slideImageName(meta: Record<string, string>, index: number): string {
-  return `${deckFilename(meta)}-${String(index + 1).padStart(2, '0')}.png`;
+// total(総枚数)を渡すと桁数をそれに合わせる(100枚超のデッキでも名前順=スライド順)。
+// 省略時は従来どおり最低2桁(呼び出し元の後方互換のため省略可能にしている)。
+export function slideImageName(meta: Record<string, string>, index: number, total?: number): string {
+  const digits = Math.max(2, String(Math.max(total ?? 0, index + 1)).length);
+  return `${deckFilename(meta)}-${String(index + 1).padStart(digits, '0')}.png`;
+}
+
+// PDF ページの向きをピクセル寸法から導出する(正方形は landscape 扱い)。
+// jsPDF は orientation と format の縦横が食い違うと寸法を勝手に入れ替えるため、
+// 縦長デッキ(size: 9:16 等)では portrait を明示しないとページが破綻する。
+export function pdfOrientation(W: number, H: number): 'landscape' | 'portrait' {
+  return W >= H ? 'landscape' : 'portrait';
+}
+
+// デッキ・自由配置(overlay)から外部(http/https)画像のURLを収集する純関数。
+// html2canvas 系は CORS 不許可の画像を「例外を投げず黙って描かない」ため、書き出し前に
+// この一覧を fetch 検査して「画像が欠けたのに成功トースト」になる事故を防ぐ(UI配線は呼び出し側)。
+// 対象: md 本文の ![](http…)、bg: のURL、overlay の画像図形の src。data:/相対パスは対象外。
+export function collectRemoteImages(
+  deck: Deck,
+  overlay?: Overlay,
+): { slide: number; url: string }[] {
+  const out: { slide: number; url: string }[] = [];
+  const seen = new Set<string>();
+  const add = (slide: number, url: string): void => {
+    if (!/^https?:\/\//i.test(url)) return; // data:・相対パスは同梱/同一オリジンなので除外
+    const key = `${slide} ${url}`;
+    if (seen.has(key)) return; // 同一スライド内の重複は1件に(スライドをまたぐ分は残す)
+    seen.add(key);
+    out.push({ slide, url });
+  };
+  const imgRe = /!\[[^\]]*\]\(\s*<?([^)\s<>]+)>?(?:\s+["'][^)]*["'])?\s*\)/g;
+  deck.slides.forEach((s, i) => {
+    const md = [s.content, ...(s.columns ?? [])].join('\n');
+    for (let m = imgRe.exec(md); m; m = imgRe.exec(md)) add(i, m[1]!);
+    if (s.background) add(i, s.background);
+    if (overlay) {
+      for (const sh of slideOverlay(overlay, s.id ?? '').shapes) {
+        if (sh.kind === 'image' && sh.src) add(i, sh.src);
+      }
+    }
+  });
+  return out;
 }
 
 type Html2Canvas = (el: HTMLElement, opts?: Record<string, unknown>) => Promise<HTMLCanvasElement>;
@@ -74,6 +115,10 @@ async function renderSlideCanvas(
   await typesetMath(root);
   await typesetMermaid(root);
   await typesetQr(root);
+  // フォント(KaTeX の woff2 等)のロード完了と1フレームの反映を待つ。初回書き出しで
+  // フォント未確定のまま fit 測定・ラスタライズが走ると、グリフ崩れや縮小率誤りが出る。
+  await document.fonts.ready;
+  await new Promise(requestAnimationFrame);
   // はみ出す本文は枠に収める(画面表示と同じ縮小をラスタ書き出しにも適用)。
   if (slide instanceof HTMLElement) fitSlideBody(slide);
   try {
@@ -103,12 +148,20 @@ export async function exportPdf(
 ): Promise<void> {
   if (deck.slides.length === 0) return;
   const { W, H } = dims(deck);
-  const [h2c, jspdf] = await Promise.all([import('html2canvas'), import('jspdf')]);
+  const [h2c, jspdf] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
   const html2canvas = h2c.default as unknown as Html2Canvas;
-  const pdf = new jspdf.jsPDF({ orientation: 'landscape', unit: 'px', format: [W, H] });
+  // 向きはデッキ比から導出(縦長デッキ対応)。px_scaling で PDF の物理寸法メタデータを
+  // CSS px 基準(96dpi)に正す(無指定だと 72dpi 扱いになり寸法が 4/3 倍ずれる)。
+  const orientation = pdfOrientation(W, H);
+  const pdf = new jspdf.jsPDF({
+    orientation,
+    unit: 'px',
+    format: [W, H],
+    hotfixes: ['px_scaling'],
+  });
   for (let i = 0; i < deck.slides.length; i += 1) {
     const canvas = await renderSlideCanvas(deck, theme, i, html2canvas, W, H, overlay);
-    if (i > 0) pdf.addPage([W, H], 'landscape');
+    if (i > 0) pdf.addPage([W, H], orientation);
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, W, H);
     onProgress?.(i + 1, deck.slides.length);
   }
@@ -125,7 +178,7 @@ export async function renderSlidePng(
   const slide = deck.slides[index];
   if (!slide) throw new Error('スライドがありません');
   const { W, H } = dims(deck);
-  const h2c = await import('html2canvas');
+  const h2c = await import('html2canvas-pro');
   const html2canvas = h2c.default as unknown as Html2Canvas;
   const canvas = await renderSlideCanvas(deck, theme, index, html2canvas, W, H, overlay);
   return canvas.toDataURL('image/png');
@@ -262,6 +315,9 @@ export async function exportHtml(deck: Deck, theme: Theme, overlay?: Overlay): P
     slideEls[0]?.classList.add('active');
     // 配布物にはコピーボタンの実体を残さない(ビューアJSが無く機能しないため。CSSでも保険)。
     deckRoot.querySelectorAll('.code-copy').forEach((b) => b.remove());
+    // フォント確定と1フレームの反映を待ってから測定する(初回書き出しの縮小率誤りを防ぐ)。
+    await document.fonts.ready;
+    await new Promise(requestAnimationFrame);
     // はみ出す本文は枠に収める(縮小率はサイズ非依存なのでビューアの表示サイズでも有効)。
     slideEls.forEach((el) => fitSlideBody(el));
     // 計測用の実寸インラインは外す(ビューア側の応答的サイズ調整を妨げないため)。
@@ -284,7 +340,7 @@ export async function exportPptx(
 ): Promise<void> {
   if (deck.slides.length === 0) return;
   const { W, H } = dims(deck);
-  const [h2c, pptxMod] = await Promise.all([import('html2canvas'), import('pptxgenjs')]);
+  const [h2c, pptxMod] = await Promise.all([import('html2canvas-pro'), import('pptxgenjs')]);
   const html2canvas = h2c.default as unknown as Html2Canvas;
   const PptxGenJS = pptxMod.default;
   const pres = new PptxGenJS();
@@ -298,7 +354,9 @@ export async function exportPptx(
   for (let i = 0; i < deck.slides.length; i += 1) {
     const canvas = await renderSlideCanvas(deck, theme, i, html2canvas, W, H, overlay);
     const slide = pres.addSlide();
-    slide.addImage({ data: canvas.toDataURL('image/png'), x: 0, y: 0, w: '100%', h: '100%' });
+    // 背景は必ず不透過で塗られるため透過は不要。JPEG(PDFと同品質)で容量を大幅に抑える
+    // (PNG だと数十枚デッキの .pptx が数十MBに膨張し、Googleスライド取込も遅くなる)。
+    slide.addImage({ data: canvas.toDataURL('image/jpeg', 0.94), x: 0, y: 0, w: '100%', h: '100%' });
     const notes = deck.slides[i]!.notes;
     if (notes) slide.addNotes(notes);
     onProgress?.(i + 1, deck.slides.length);
