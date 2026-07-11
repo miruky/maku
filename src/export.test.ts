@@ -6,6 +6,7 @@ import {
   buildStandaloneHtml,
   collectRemoteImages,
   deckFilename,
+  groupConsecutiveSegments,
   pdfOrientation,
   slideImageName,
 } from './export';
@@ -229,5 +230,38 @@ describe('buildStandaloneHtml', () => {
   it('タイトル無しでも slides で成立する', () => {
     const h = buildStandaloneHtml({ title: '', appCss: '', bodyHtml: '<div></div>' });
     expect(h).toContain('<title>slides</title>');
+  });
+});
+
+// splitWrappedInlineDecorations 自体は getClientRects (実レイアウト)に依存するため
+// DOM 非依存のユニットテストでは検証できない(実機の目視+ハーネスで確認する)。
+// ここでは「同一行番号が連続する区間へグルーピングする」ロジックだけを純関数として検証する。
+describe('groupConsecutiveSegments', () => {
+  it('全文字が同じ行なら1区間にまとまる(=折り返し無しとして扱われる)', () => {
+    expect(groupConsecutiveSegments([0, 0, 0, 0])).toEqual([{ start: 0, end: 4 }]);
+  });
+
+  it('行が変わるごとに区間を分ける', () => {
+    expect(groupConsecutiveSegments([0, 0, 1, 1, 1, 2])).toEqual([
+      { start: 0, end: 2 },
+      { start: 2, end: 5 },
+      { start: 5, end: 6 },
+    ]);
+  });
+
+  it('空配列は空配列を返す', () => {
+    expect(groupConsecutiveSegments([])).toEqual([]);
+  });
+
+  it('1文字だけでも1区間になる', () => {
+    expect(groupConsecutiveSegments([0])).toEqual([{ start: 0, end: 1 }]);
+  });
+
+  it('3行以上・不均等な区間長も正しく分割する', () => {
+    expect(groupConsecutiveSegments([0, 1, 1, 1, 1, 2, 2])).toEqual([
+      { start: 0, end: 1 },
+      { start: 1, end: 5 },
+      { start: 5, end: 7 },
+    ]);
   });
 });

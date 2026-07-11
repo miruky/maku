@@ -105,6 +105,69 @@ function freezeGridTemplates(root: HTMLElement): void {
   });
 }
 
+// 「同じ行番号が連続する区間」へグルーピングする純関数(テスト容易性のため、DOM の
+// getClientRects 依存部分から切り離してある)。lineOfChar[i] は文字 i が属する行番号。
+export function groupConsecutiveSegments(lineOfChar: number[]): { start: number; end: number }[] {
+  if (lineOfChar.length === 0) return [];
+  const out: { start: number; end: number }[] = [];
+  let segStart = 0;
+  for (let i = 1; i <= lineOfChar.length; i += 1) {
+    if (i === lineOfChar.length || lineOfChar[i] !== lineOfChar[segStart]) {
+      out.push({ start: segStart, end: i });
+      segStart = i;
+    }
+  }
+  return out;
+}
+
+// インラインの `code`/`mark`(==ハイライト==)が複数行に折り返すと、画面では
+// box-decoration-break: clone(CSS)で行ごとに独立した背景・角丸が描かれるが、
+// html2canvas-pro はこの CSS プロパティを解釈できず、全行をまたぐ外接矩形1枚の
+// 背景を敷いてしまい文字に重なってしまう(layouts 等の複数行コード/ハイライトで発生)。
+// 書き出し用のオフスクリーンDOMだけを対象に、行ごとに独立した同タグ要素へ分解してから
+// html2canvas に渡すことで、box-decoration-break と同じ見た目をラスタでも再現する
+// (画面側のCSS・DOMには一切触れない)。
+// 対応するのは子ノードが単一のテキストノードだけの単純な場合のみ(mark 内に **強調** 等の
+// ネストしたインライン要素がある場合は非対応で元のまま=退行させない、安全側に倒す)。
+// フェンスコードブロック(<pre><code>)内の code は対象外(行範囲ハイライトは既に
+// <div class="cl">ごとの独立要素で解決済み。background:none で背景も持たないため、
+// このバグの対象にならない。改行を含む複数行テキストを誤って分割しないよう明示的に除外する)。
+function splitWrappedInlineDecorations(root: HTMLElement): void {
+  const range = document.createRange();
+  root.querySelectorAll<HTMLElement>('code, mark').forEach((el) => {
+    if (el.tagName === 'CODE' && el.closest('pre')) return;
+    if (el.getClientRects().length <= 1) return; // 折り返していなければ何もしない
+    if (el.childNodes.length !== 1 || el.firstChild?.nodeType !== Node.TEXT_NODE) return;
+    const textNode = el.firstChild as Text;
+    const text = textNode.data;
+    if (!text) return;
+    // 1文字ずつ Range で位置を取り、top が変わったところを行の切れ目とみなす。
+    const lineOfChar: number[] = [];
+    let currentTop: number | null = null;
+    let lineIdx = -1;
+    for (let i = 0; i < text.length; i += 1) {
+      range.setStart(textNode, i);
+      range.setEnd(textNode, i + 1);
+      const r = range.getClientRects()[0];
+      const top = r ? r.top : null;
+      if (top !== null && (currentTop === null || Math.abs(top - currentTop) > 1)) {
+        lineIdx += 1;
+        currentTop = top;
+      }
+      lineOfChar.push(Math.max(lineIdx, 0));
+    }
+    const segments = groupConsecutiveSegments(lineOfChar);
+    if (segments.length <= 1) return; // 実際には複数行に分かれなかった(安全側)
+    const frag = document.createDocumentFragment();
+    for (const seg of segments) {
+      const clone = el.cloneNode(false) as HTMLElement;
+      clone.textContent = text.slice(seg.start, seg.end);
+      frag.appendChild(clone);
+    }
+    el.replaceWith(frag);
+  });
+}
+
 async function renderSlideCanvas(
   deck: Deck,
   theme: Theme,
@@ -151,6 +214,10 @@ async function renderSlideCanvas(
   await new Promise(requestAnimationFrame);
   // はみ出す本文は枠に収める(画面表示と同じ縮小をラスタ書き出しにも適用)。
   if (slide instanceof HTMLElement) fitSlideBody(slide);
+  // 複数行に折り返した code/mark の背景が外接矩形1枚になる対策(html2canvas-pro は
+  // box-decoration-break を解釈できないため、行ごとに独立した要素へ分解する)。
+  // fitSlideBody 後(最終レイアウト確定後)・html2canvas 前に行う必要がある。
+  splitWrappedInlineDecorations(root);
   // grid レイアウトの列崩れ対策(cq単位/属性セレクタ由来の解決を確定値へ焼き込む)。
   freezeGridTemplates(root);
   // deco 背景の巨大楕円 radial-gradient 対策(html2canvas-pro のcanvas pattern位置ずれを回避)。
