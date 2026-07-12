@@ -782,9 +782,25 @@ export function bakeDecoGradients(el: HTMLElement, w: number, h: number): void {
       // 合わさってタイル境界にうっすら継ぎ目線が見えることがあったため、余計な
       // リサンプリング工程を挟まない。タイルの外側は透明のまま=他レイヤーが透けて見える、
       // CSSの重ね合わせと同じ)。
+      // offX/offY/tw/th は cqh 由来で小数px(例: 876.8px)になりうる。Canvas 2D の
+      // clip() はパスの縁を必ずアンチエイリアスするため、境界が整数pxグリッドに乗って
+      // いないと縁の1px列だけ部分不透明になり、このレイヤーが本来覆い隠すはずの
+      // 下のレイヤー(周期的な縞等)がそこだけ薄く透けて「周期的な破線」に見えてしまう
+      // (stripes の章扉ウェッジで確認)。
+      // clip の矩形だけを外側(floor/ceil)へ整数pxスナップして囲み、実際に塗る座標系
+      // (translate・tile の w/h)は元の小数値のまま変えない: paint 関数はどれも
+      // 自分のタイル矩形(0,0,tw,th)ぴったりにしか塗らない(radial だけ意図的に
+      // パディング分はみ出すが、それは元々 clip で切り落とす対象)ため、clip を外側に
+      // 広げても実際に見える画は変わらない。fractional のまま丸めてしまうと、縞のような
+      // ハードエッジ模様は数十cqh分の距離で位相がわずかにずれ、別の見た目の差分を生む
+      // (グラデーション自体の計算には手を触れないことで、それを避ける)。
+      const clipX = Math.floor(offX);
+      const clipY = Math.floor(offY);
+      const clipW = Math.max(1, Math.ceil(offX + tw) - clipX);
+      const clipH = Math.max(1, Math.ceil(offY + th) - clipY);
       ctx.save();
       ctx.beginPath();
-      ctx.rect(offX, offY, tw, th);
+      ctx.rect(clipX, clipY, clipW, clipH);
       ctx.clip();
       ctx.translate(offX, offY);
       if (!paintLayerToCanvas(ctx, layer, tw, th, true)) {

@@ -3693,14 +3693,22 @@ body.faux-full .deck-root {
 }
 
 /* stripes: 斜めストライプのコーナーウェッジ(右上+左下エコー)。
-   各ウェッジは同サイズの2レイヤで作る: 上に地色の斜めカバー、下にストライプ。 */
+   各ウェッジは同サイズの2レイヤで作る: 上に地色の斜めカバー、下にストライプ。
+   カバー側(1・3番目)のタイルはストライプ側より少し大きく確保している(+6cqh)。
+   角(right top/left bottom)を起点にした正方形タイルなので、45/225degのグラデーション線の
+   起点はその角に固定され、タイルを広げても16cqh等の絶対停止位置=見た目は変わらない
+   (拡張分は元々 var(--bg) 一色の領域で、.slide の地色と同じなので継ぎ目も出ない)。
+   同サイズのままだと、ストライプ側の周期パターンの真上でカバー側のタイル境界(background-size
+   の矩形端)が重なり、その1px境界のアンチエイリアスに下のストライプ色が薄く漏れて
+   「60pxピッチの破線」に見える不具合があった(PDF/PPTX書き出しの自前ラスタ化・
+   印刷(ブラウザのCSS描画そのもの)の双方で発生。タイル境界をずらすことで根本から回避する)。 */
 .slide[data-deco='stripes'] {
   background-image:
     linear-gradient(225deg, transparent 0 16cqh, var(--bg) 16.4cqh),
     repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 62%, transparent) 0 1.2cqh, transparent 1.2cqh 3.6cqh),
     linear-gradient(45deg, transparent 0 11cqh, var(--bg) 11.4cqh),
     repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 34%, transparent) 0 0.8cqh, transparent 0.8cqh 3cqh);
-  background-size: 34cqh 34cqh, 34cqh 34cqh, 22cqh 22cqh, 22cqh 22cqh;
+  background-size: 40cqh 40cqh, 34cqh 34cqh, 28cqh 28cqh, 22cqh 22cqh;
   background-position: right top, right top, left bottom, left bottom;
   background-repeat: no-repeat;
 }
@@ -3711,7 +3719,7 @@ body.faux-full .deck-root {
     repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 80%, var(--bg)) 0 2cqh, transparent 2cqh 6cqh),
     linear-gradient(45deg, transparent 0 18cqh, var(--bg) 18.5cqh),
     repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 1.4cqh, transparent 1.4cqh 4.6cqh);
-  background-size: 56cqh 56cqh, 56cqh 56cqh, 40cqh 40cqh, 40cqh 40cqh;
+  background-size: 62cqh 62cqh, 56cqh 56cqh, 46cqh 46cqh, 40cqh 40cqh;
   background-position: right top, right top, left bottom, left bottom;
   background-repeat: no-repeat;
 }
