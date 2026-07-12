@@ -1,7 +1,9 @@
 import './style.css';
-import { deckRatio, deleteStartWithMarkers, parseDeck, setBlockMarker, slideRanges, stripRevealDirectiveLines, type BlockMarker, type RevealMode } from './deck';
-import { blockToMd } from './edit';
+import { DECO_STYLES, deckRatio, deleteStartWithMarkers, parseDeck, setBlockMarker, slideRanges, stripRevealDirectiveLines, type BlockMarker, type Deck, type RevealMode } from './deck';
+import { blockToMd, upsertFrontmatterKey } from './edit';
 import {
+  buildPrintPageStyle,
+  collectRemoteImages,
   deckFilename,
   exportHtml,
   exportPdf,
@@ -9,6 +11,7 @@ import {
   renderSlidePng,
   slideImageName,
 } from './export';
+import { fitSlideBody } from './fit';
 import {
   applyOverlay,
   clampBox,
@@ -33,6 +36,7 @@ import { hasPendingMermaid, resetMermaid, typesetMermaid } from './mermaid';
 import { hasPendingQr, typesetQr } from './qr';
 import { openSync, type SyncMsg } from './sync';
 import { Presenter } from './present';
+import { buildLlmPrompt, llmPromptFilename, TEMPLATES } from './templates';
 import {
   applyTheme,
   BRAND_VAR_NAMES,
@@ -195,6 +199,8 @@ const ICON = {
   open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.1 11l7.8-4M8.1 13l7.8 4"/></svg>',
   theme: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18 3 3 0 0 0 0-6 1.5 1.5 0 0 1 0-3 3 3 0 0 0 0-6z" fill="currentColor" stroke="none"/></svg>',
+  template:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M9.5 9.5V20"/></svg>',
   help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.5 1.5c0 1.7-2 2-2 3.5"/><circle cx="12" cy="17.5" r="0.6" fill="currentColor"/></svg>',
   console:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
@@ -213,6 +219,7 @@ app.innerHTML = `
     <span class="bar-title" id="bar-title"></span>
     <div class="bar-actions">
       <button class="ico" id="open" data-tip="Markdownを開く" aria-label="Markdownを開く">${ICON.open}</button>
+      <button class="ico" id="template-btn" data-tip="テンプレートから始める" aria-label="テンプレートから始める">${ICON.template}</button>
       <button class="ico" id="edit" data-tip="Markdownエディタ (E)" aria-label="Markdownエディタ">${ICON.edit}</button>
       <button class="ico" id="live-edit" data-tip="スライドを直接編集" aria-label="スライドを直接編集">${ICON.inplace}</button>
       <button class="ico" id="overview" data-tip="スライド一覧 (O)" aria-label="スライド一覧">${ICON.grid}</button>
@@ -275,7 +282,20 @@ app.innerHTML = `
       <input id="theme-search" type="search" placeholder="色名で絞り込み" aria-label="テーマ検索" />
       <button class="mini" data-close="theme-modal">閉じる</button>
     </div>
+    <div class="deco-row" id="deco-row" role="group" aria-label="背景装飾"></div>
     <div class="theme-grid" id="theme-grid"></div>
+  </div>
+
+  <div class="overlay modal" id="template-modal" hidden>
+    <div class="overlay-head">
+      <div class="head-titles">
+        <span class="kicker">Template</span>
+        <span class="head-title">テンプレート<span class="head-sub">${TEMPLATES.length}種類</span></span>
+      </div>
+      <input id="tpl-topic" type="text" placeholder="発表テーマ 例: 新製品〇〇の社内提案(空でもOK)" aria-label="発表テーマ" />
+      <button class="mini" data-close="template-modal">閉じる</button>
+    </div>
+    <div class="tpl-grid" id="tpl-grid"></div>
   </div>
 
   <div class="overlay guide" id="help-overlay" hidden>
@@ -291,6 +311,7 @@ app.innerHTML = `
     <div class="guide-body">
       <nav class="guide-nav" id="guide-nav">
         <button data-goto="g-start">はじめに</button>
+        <button data-goto="g-template">テンプレート</button>
         <button data-goto="g-md">Markdown 記法</button>
         <button data-goto="g-layout">レイアウト</button>
         <button data-goto="g-reveal">段階表示</button>
@@ -307,6 +328,19 @@ app.innerHTML = `
           <h3>はじめに</h3>
           <p>maku は <b>Markdown を書くだけでスライドになる</b>ツールです。すべてブラウザの中で動き、サーバーには何も送りません。流れは「<b>書く → テーマで装う → 発表・書き出し</b>」。</p>
           <p class="g-warn">⚠️ 作ったデータはこのブラウザの localStorage にだけ保存されます。別の端末・シークレットウィンドウ・サイトデータの消去では消えます。大切な内容は <b>書き出し → Markdown を保存</b> でバックアップしてください。</p>
+        </section>
+
+        <section class="g-sec" id="g-template">
+          <h3>テンプレート & AI用プロンプト</h3>
+          <p>ツールバーの「<b>テンプレートから始める</b>」で、完成済みの構成6種類(ビジネス提案・技術LT・研究発表・製品発表・授業/研修・会社紹介)から選べます。「読み込む」でそのまま使えるほか、<b>AIチャットに下書きを作ってもらう</b>使い方が便利です。</p>
+          <ol>
+            <li>テンプレートを開き、上の入力欄に<b>発表テーマ</b>を書く(空でも可)</li>
+            <li>近い構成のカードで「<b>AI用プロンプトをコピー</b>」を押す(または「保存」で .md に)</li>
+            <li>ChatGPT / Claude / Gemini などの AI チャットへ貼り付けて送る</li>
+            <li>返ってきた Markdown をコピーし、maku のエディタ(E)へ貼り戻す</li>
+            <li>AI の返答末尾「必要な画像」で求められた場所に、手持ちの画像をドラッグ&ドロップ</li>
+          </ol>
+          <p class="g-note">「読み込む」は現在の原稿を置き換えます(確認あり)。置き換えたあとも Ctrl / ⌘ + Z で直前の原稿に戻せます。</p>
         </section>
 
         <section class="g-sec" id="g-md">
@@ -389,6 +423,8 @@ theme: ai-hiru-mincho
         <section class="g-sec" id="g-theme">
           <h3>テーマ</h3>
           <p><b>T</b> キー、またはツールバーのテーマボタンで <b>264種類</b>から選べます(色名で検索可)。選んだテーマはURLに乗るので、リンクを共有すれば同じ見た目で開けます。本文・リンク・小見出しの配色は全テーマで <b>WCAG AA</b>(コントラスト比4.5以上)を満たします。</p>
+          <p><b>背景装飾(deco)</b> … テーマ選択の上の「背景装飾」チップで、全スライドに飾り(16種類)を敷けます。色はテーマに追従し、書き出し(PDF / PPTX / PNG)にもそのまま乗ります。記法では frontmatter に <code>deco: aurora</code>、スライド個別には <code>&lt;!-- deco: … --&gt;</code>。</p>
+          <p class="g-note">値: none / aurora / mesh / dots / grid / stripes / wave / seigaiha / paper / glass / corner / ribbon / rings / blocks / spotlight / frame / gradient</p>
         </section>
 
         <section class="g-sec" id="g-export">
@@ -461,6 +497,7 @@ theme: ai-hiru-mincho
     <button data-export="png">現在のスライドを画像で保存 (.png)</button>
     <button data-export="html">単体HTML(配布用・サーバー不要)</button>
     <button data-export="md">Markdown を保存</button>
+    <button data-export="llm-prompt">AI用プロンプト(テンプレを選ぶ)</button>
     <button data-export="print">ブラウザで印刷</button>
   </div>
 
@@ -498,7 +535,7 @@ theme: ai-hiru-mincho
 
   <div id="live-region" class="sr-only" aria-live="polite" role="status"></div>
 
-  <div id="print-deck" aria-hidden="true"></div>
+  <div id="print-deck" aria-hidden="true" data-exporting="true"></div>
 `;
 
 const $ = <T extends HTMLElement>(id: string): T => app.querySelector<T>(`#${id}`)!;
@@ -512,7 +549,7 @@ const annot = new Annotator(deckRoot);
 // 一覧・発表者ノート・各オーバーレイを deck-root の配下へ移す。これらは position:fixed のため
 // 通常表示では変わらず画面全体に出るが、全画面(requestFullscreen(deck-root))のときも
 // フルスクリーンのサブツリーに含まれるので、発表中に O(一覧)・S(ノート)・?(ヘルプ)が見える。
-for (const id of ['overview-overlay', 'notes-panel', 'theme-modal', 'help-overlay', 'gslides-modal']) {
+for (const id of ['overview-overlay', 'notes-panel', 'theme-modal', 'template-modal', 'help-overlay', 'gslides-modal']) {
   const el = document.getElementById(id);
   if (el) deckRoot.appendChild(el);
 }
@@ -2290,6 +2327,12 @@ function dedupeSlideIds(): boolean {
   snapshot();
 }
 
+// 初回描画(rebuild/presenter.go)はフォント読み込み完了を待たずに fitSlideBody を呼ぶため、
+// 明朝体や KaTeX 等のフォント確定前だと本文の実測サイズがわずかに違い、縮小率を誤ったまま
+// (=本文が数%ずれた stale fit)になることがある。document.fonts.ready 後に一度だけ、
+// その時点で表示中のスライドへ再フィットし直す(書き出し側の fitSlideBody 呼び出しと基準を揃える)。
+void document.fonts.ready.then(() => presenter.refit());
+
 // ── ナビ ──
 $('next').addEventListener('click', () => {
   nav(() => presenter.next());
@@ -2346,7 +2389,12 @@ $('overview').addEventListener('click', () => {
 });
 $('theme-btn').addEventListener('click', () => {
   buildThemeGrid();
+  updateDecoRow(); // 現在の deco: に合わせてチップのハイライトを揃える
   toggle('theme-modal', true);
+});
+$('template-btn').addEventListener('click', () => {
+  buildTemplateGrid();
+  toggle('template-modal', true);
 });
 // ガイドの検索フィルタを初期状態へ(全節を表示)。開き直し・目次ジャンプの前に呼ぶ。
 function resetGuideFilter(): void {
@@ -2393,8 +2441,8 @@ $('help-btn').addEventListener('click', openGuide);
   }
 }
 $('load-sample').addEventListener('click', () => {
-  mdInput.value = SAMPLE;
-  rebuild(false);
+  if (!confirmReplaceDoc()) return;
+  replaceDoc(SAMPLE);
   toggle('help-overlay', false);
   toast('サンプルを読み込みました');
 });
@@ -2434,6 +2482,12 @@ exportMenu.querySelectorAll<HTMLButtonElement>('[data-export]').forEach((btn) =>
 });
 
 async function runExport(kind: string): Promise<void> {
+  if (kind === 'llm-prompt') {
+    // 書き出しではなくテンプレートギャラリーへ誘導する(テンプレを選んで AI用プロンプトをコピー/保存)。
+    buildTemplateGrid();
+    toggle('template-modal', true);
+    return;
+  }
   commitEdit(); // 進行中の編集(本文/テキスト箱)を確定してから書き出す(古い内容で出力しない)
   const deck = parseDeck(mdInput.value);
   if (deck.slides.length === 0) {
@@ -2467,7 +2521,8 @@ async function runExport(kind: string): Promise<void> {
     setBusy(true, '画像を作成中…', 0, 1);
     try {
       const dataUrl = await renderSlidePng(deck, currentTheme, presenter.index, overlay);
-      downloadDataUrl(slideImageName(deck.meta, presenter.index), dataUrl);
+      // 総枚数を渡してゼロ埋め桁を揃える(100枚超のデッキでも名前順=スライド順)。
+      downloadDataUrl(slideImageName(deck.meta, presenter.index, deck.slides.length), dataUrl);
       toast('現在のスライドを画像で保存しました');
     } catch (err) {
       toast('画像の書き出しに失敗しました(外部画像はCORSで取り込めないことがあります)');
@@ -2478,6 +2533,7 @@ async function runExport(kind: string): Promise<void> {
     return;
   }
   const total = deck.slides.length;
+  warnRemoteImages(deck); // 外部URL画像の到達検査(並行で走らせ、書き出しは止めない・待たせない)
   setBusy(true, '書き出し中…', 0, total);
   const onProgress = (done: number, t: number): void => setBusy(true, '書き出し中…', done, t);
   try {
@@ -2495,6 +2551,35 @@ async function runExport(kind: string): Promise<void> {
   } finally {
     setBusy(false);
   }
+}
+
+// PDF/PPTX 書き出し前の外部URL画像の到達検査。html2canvas 系は CORS 不許可の画像を
+// 「例外を投げず黙って描かない」ため、欠ける可能性をトーストで知らせる。検査は書き出しと
+// 並行に走らせ、完了を待たない(書き出しを遅くしない・失敗しても止めない)。
+function warnRemoteImages(deck: Deck): void {
+  const imgs = collectRemoteImages(deck, overlay);
+  if (imgs.length === 0) return;
+  void Promise.all(
+    imgs.map(async ({ slide, url }) => {
+      try {
+        const res = await fetch(url, { method: 'HEAD', mode: 'cors' });
+        if (res.ok) return -1;
+      } catch {
+        // HEAD を受け付けないサーバーがあるため GET で再試行する
+      }
+      try {
+        const res = await fetch(url, { mode: 'cors' });
+        return res.ok ? -1 : slide;
+      } catch {
+        return slide;
+      }
+    }),
+  ).then((results) => {
+    const failed = results.filter((s) => s >= 0);
+    if (failed.length === 0) return;
+    const pages = [...new Set(failed)].sort((a, b) => a - b).map((i) => i + 1).join(', ');
+    toast(`外部画像${failed.length}件を取り込めない可能性があります(スライド ${pages})。書き出しは続行します`);
+  });
 }
 
 async function doPrint(): Promise<void> {
@@ -2526,7 +2611,67 @@ async function doPrint(): Promise<void> {
       setBusy(false);
     }
   }
+  // 用紙(@page)をデッキ比に合わせる。CSS 固定値では frontmatter の size: に追従できないため、
+  // ここで <style> を upsert する(既定のレター等では紙面とスライドの比が合わず余白や切れが出る)。
+  let pageStyle = document.getElementById('print-page-size') as HTMLStyleElement | null;
+  if (!pageStyle) {
+    pageStyle = document.createElement('style');
+    pageStyle.id = 'print-page-size';
+    document.head.appendChild(pageStyle);
+  }
+  pageStyle.textContent = buildPrintPageStyle(deck.meta);
+  // はみ出すスライドは本文だけ等比縮小(fit)してから印刷する(画面・書き出しと同じ挙動)。
+  // #print-deck は display:none で測定できないため、一時的に画面外へ実体化して測る。
+  // fit の縮小率は cq 基準でサイズ非依存(fit.ts)なので、測定寸法は比率さえ合っていればよい。
+  try {
+    await document.fonts.ready; // フォント確定前に測ると縮小率を誤る(初回印刷だけ崩れる系)
+  } catch {
+    // Font Loading API が無い環境でも印刷自体は続行する
+  }
+  const { w, h } = deckRatio(deck.meta);
+  const mw = 1280;
+  const mh = Math.round((mw * h) / w);
+  const pages = Array.from(host.querySelectorAll<HTMLElement>('.print-page'));
+  host.classList.add('measuring');
+  for (const p of pages) {
+    p.style.width = `${mw}px`;
+    p.style.height = `${mh}px`;
+  }
+  host.querySelectorAll<HTMLElement>('.print-page > .slide').forEach((el) => fitSlideBody(el));
+  for (const p of pages) {
+    p.style.width = '';
+    p.style.height = '';
+  }
+  host.classList.remove('measuring');
+  // 画像を読み終えてから印刷する(未ロードのまま印刷すると空白で出る)。bg: の背景画像も対象。
+  // 壊れた画像や応答しないサーバーで印刷が永久に止まらないよう、待ちは全体10秒で打ち切る。
+  await Promise.race([
+    waitForPrintImages(host),
+    new Promise((resolve) => window.setTimeout(resolve, 10000)),
+  ]);
   window.print();
+}
+
+// #print-deck 内の <img> と inline background-image(bg: 画像)のロード完了を待つ。
+// 失敗(壊れたURL等)は resolve 扱いにして印刷自体は止めない(欠けは CORS 事前検査が警告する)。
+async function waitForPrintImages(host: HTMLElement): Promise<void> {
+  const tasks: Promise<unknown>[] = [];
+  for (const img of Array.from(host.querySelectorAll('img'))) {
+    tasks.push(img.decode().catch(() => undefined));
+  }
+  for (const el of Array.from(host.querySelectorAll<HTMLElement>('[style*="background-image"]'))) {
+    const url = /url\((['"]?)(.+?)\1\)/.exec(el.style.backgroundImage)?.[2];
+    if (!url) continue;
+    tasks.push(
+      new Promise<void>((resolve) => {
+        const im = new Image();
+        im.onload = () => resolve();
+        im.onerror = () => resolve();
+        im.src = url;
+      }),
+    );
+  }
+  await Promise.allSettled(tasks);
 }
 
 function setBusy(show: boolean, text = '', done = 0, total = 0): void {
@@ -2762,6 +2907,142 @@ $<HTMLInputElement>('theme-search').addEventListener('input', (e) =>
   buildThemeGrid((e.target as HTMLInputElement).value),
 );
 
+// ── 背景装飾(deco)ピッカー ──
+// テーマモーダルの検索欄の下に「なし+16種」のチップを並べる。ミニプレビューは小さな .slide
+// 要素に data-deco を付け、deco CSS(var(--accent) 等参照)をそのまま効かせる。theme-modal は
+// deck-root 配下にあるため、色・明暗([data-theme-dark])は現在テーマへ自動追従する。
+const DECO_NAMES: Record<string, string> = {
+  none: 'なし',
+  aurora: 'オーロラ',
+  mesh: 'メッシュ',
+  dots: 'ドット',
+  grid: '方眼',
+  stripes: 'ストライプ',
+  wave: '波',
+  seigaiha: '青海波',
+  paper: '紙',
+  glass: 'ガラス',
+  corner: 'コーナー',
+  ribbon: 'リボン',
+  rings: 'リング',
+  blocks: 'ブロック',
+  spotlight: 'スポットライト',
+  frame: 'フレーム',
+  gradient: 'グラデーション',
+};
+// 現在のデッキ既定 deco(frontmatter)。不正値・未指定は「なし」に丸めて表示する。
+function currentDeco(): string {
+  const raw = (currentMeta.deco ?? 'none').trim().toLowerCase();
+  return (DECO_STYLES as readonly string[]).includes(raw) ? raw : 'none';
+}
+function updateDecoRow(): void {
+  const cur = currentDeco();
+  $('deco-row')
+    .querySelectorAll<HTMLButtonElement>('.deco-chip')
+    .forEach((c) => {
+      c.classList.toggle('on', c.dataset.deco === cur);
+      c.setAttribute('aria-pressed', String(c.dataset.deco === cur));
+    });
+}
+{
+  const row = $('deco-row');
+  const label = document.createElement('span');
+  label.className = 'deco-row-label';
+  label.textContent = '背景装飾';
+  row.appendChild(label);
+  for (const id of DECO_STYLES) {
+    const chip = document.createElement('button');
+    chip.className = 'deco-chip';
+    chip.dataset.deco = id;
+    chip.type = 'button';
+    chip.innerHTML = `<span class="deco-chip-prev"><span class="slide" data-deco="${id}" aria-hidden="true"></span></span><span class="deco-chip-name">${DECO_NAMES[id] ?? id}</span>`;
+    chip.addEventListener('click', () => {
+      commitEdit(); // 進行中の直接編集を確定してから原稿を書き換える
+      // frontmatter の deco: を upsert(none は行削除)。rebuild で全スライドに即反映し、
+      // localStorage 保存と取り消し履歴(scheduleSnapshot)にも既存経路で乗る。
+      mdInput.value = upsertFrontmatterKey(mdInput.value, 'deco', id);
+      rebuild(true);
+      updateDecoRow();
+    });
+    row.appendChild(chip);
+  }
+}
+
+// ── テンプレートギャラリー ──
+// 原稿の全置換(テンプレ/サンプル読み込み)前の確認。置換は Ctrl/⌘+Z で戻せる旨も添える。
+function confirmReplaceDoc(): boolean {
+  if (mdInput.value.trim() === '') return true; // 空の原稿は確認不要
+  return window.confirm('現在の原稿を置き換えます。よろしいですか？(Ctrl / ⌘ + Z で戻せます)');
+}
+// 原稿を丸ごと差し替える。置換前の状態を取り消し履歴に確定してから書き換えるので、
+// Ctrl/⌘+Z 一発で直前の原稿に戻せる。
+function replaceDoc(md: string): void {
+  commitEdit();
+  snapshot();
+  mdInput.value = md;
+  rebuild(false);
+}
+
+// カード = 先頭スライドのライブプレビュー(テンプレ自身のテーマ色を適用)+ 名前 + 説明 + 操作3つ。
+// 内容は静的なので、最初に開いたときに一度だけ組み立てる。
+let tplGridBuilt = false;
+function buildTemplateGrid(): void {
+  if (tplGridBuilt) return;
+  tplGridBuilt = true;
+  const grid = $('tpl-grid');
+  const topicInput = $<HTMLInputElement>('tpl-topic');
+  for (const t of TEMPLATES) {
+    const deck = parseDeck(t.md);
+    const first = deck.slides[0];
+    if (!first) continue;
+    const card = document.createElement('div');
+    card.className = 'tpl-card';
+    const thumbCtx = { meta: deck.meta, index: 0, total: deck.slides.length, titles: deckTitles(deck.slides) };
+    card.innerHTML = `
+      <div class="tpl-thumb">${slideHtml(first, thumbCtx)}</div>
+      <div class="tpl-info">
+        <span class="tpl-name">${t.name}<span class="tpl-count">${deck.slides.length}枚</span></span>
+        <span class="tpl-tagline">${t.tagline}</span>
+      </div>
+      <div class="tpl-actions">
+        <button class="mini tpl-use">読み込む</button>
+        <button class="mini tpl-copy">AI用プロンプトをコピー</button>
+        <button class="mini tpl-save">AI用プロンプトを保存</button>
+      </div>`;
+    // プレビューにはテンプレ自身のテーマ色(+frontmatter の accent 上書き)を当てる。
+    const thumb = card.querySelector<HTMLElement>('.tpl-thumb')!;
+    applyTheme(thumb, themeById(deck.meta.theme ?? DEFAULT_THEME_ID));
+    for (const [k, v] of Object.entries(themeOverrides(deck.meta))) thumb.style.setProperty(k, v);
+    const prompt = (): string => buildLlmPrompt(t, topicInput.value);
+    card.querySelector<HTMLButtonElement>('.tpl-use')!.addEventListener('click', () => {
+      if (!confirmReplaceDoc()) return;
+      replaceDoc(t.md);
+      toggle('template-modal', false);
+      toast(`テンプレート「${t.name}」を読み込みました(Ctrl / ⌘ + Z で戻せます)`);
+    });
+    card.querySelector<HTMLButtonElement>('.tpl-copy')!.addEventListener('click', () => {
+      const text = prompt();
+      const fallback = (): void => {
+        download(llmPromptFilename(t), text, 'text/markdown');
+        toast('コピーできない環境のため、AI用プロンプトを .md で保存しました');
+      };
+      if (!navigator.clipboard) {
+        fallback();
+        return;
+      }
+      navigator.clipboard
+        .writeText(text)
+        .then(() => toast('AI用プロンプトをコピーしました。ChatGPT や Claude に貼ると、発表テーマに沿った原稿を作ってもらえます'))
+        .catch(fallback);
+    });
+    card.querySelector<HTMLButtonElement>('.tpl-save')!.addEventListener('click', () => {
+      download(llmPromptFilename(t), prompt(), 'text/markdown');
+      toast('AI用プロンプトを保存しました。AIチャットに貼り付けると原稿を作ってもらえます');
+    });
+    grid.appendChild(card);
+  }
+}
+
 // ── 発表者タイマー ──
 let timerId = 0;
 let elapsed = 0;
@@ -2819,6 +3100,7 @@ let jumpTimer = 0;
 const anyOverlayOpen = (): boolean =>
   !$('overview-overlay').hidden ||
   !$('theme-modal').hidden ||
+  !$('template-modal').hidden ||
   !$('help-overlay').hidden ||
   !$('gslides-modal').hidden ||
   !$('export-menu').hidden;
@@ -2827,7 +3109,7 @@ window.addEventListener('keydown', (ev) => {
   const target = ev.target as HTMLElement | null;
   // Esc は検索欄など入力中でも、開いているオーバーレイを閉じられるよう最優先で処理する。
   if (ev.key === 'Escape' && anyOverlayOpen()) {
-    ['overview-overlay', 'theme-modal', 'help-overlay', 'gslides-modal'].forEach((id) => toggle(id, false));
+    ['overview-overlay', 'theme-modal', 'template-modal', 'help-overlay', 'gslides-modal'].forEach((id) => toggle(id, false));
     $('export-menu').hidden = true;
     target?.blur();
     return;

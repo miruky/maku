@@ -91,6 +91,22 @@ describe('THEMES', () => {
     }
   });
 
+  it('全テーマで deco の本文域ウォッシュ(accent 8%)の上でも本文(fg)が AA を保つ', () => {
+    // deco(デザイン済み背景)は「本文が乗る領域のアクセント被せは 8% アルファ以下」が規律。
+    // その上限いっぱいの合成地色 = bg*0.92 + accent*0.08 に対して --fg が 4.5 を割らないことを
+    // 全264テーマで数値検証し、アルファ予算の根拠にする(style.css の deco セクションと対)。
+    const mix = (a: [number, number, number], b: [number, number, number], t: number) =>
+      [a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t, a[2] * (1 - t) + b[2] * t] as [
+        number,
+        number,
+        number,
+      ];
+    for (const t of THEMES) {
+      const eff = mix(parseHsl(t.vars['--bg']!), parseHsl(t.vars['--accent']!), 0.08);
+      expect(contrastRatio(parseHsl(t.vars['--fg']!), eff), `${t.id} fg/deco-wash`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('全テーマでコード配色(ハイライトのトークン色)が --code-bg 上で AA を満たす', () => {
     const tokens = [
       '--hl-keyword', '--hl-string', '--hl-number', '--hl-function',

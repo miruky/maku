@@ -5,6 +5,51 @@
 const ELEMENT = 1;
 const TEXT = 3;
 
+// frontmatter のキーを追加・置換・削除する純関数。テーマモーダルの背景装飾(deco)ピッカーなど、
+// UI からデッキ既定を書き換える操作が使う。frontmatter の判定は deck.ts の extractFrontmatter と
+// 同じ(1行目が正確に `---`、以降で最初に /^---/ にマッチする行が閉じ)。
+// - value が 'none' または空 … キー行を削除する(行が無ければ入力をそのまま返す)
+// - frontmatter が無い文書に設定 … 先頭に frontmatter を新設する
+// - 既存のキー行がある … 最初の行を置換し、重複行は取り除く(deck.ts は後勝ちで取り込むため、
+//   置換後に古い行が残ると値が割れる)
+// key は英数字とハイフンのみを想定(deck.ts が受理するキー形式。正規表現に埋め込むため)。
+export function upsertFrontmatterKey(md: string, key: string, value: string): string {
+  const remove = value === 'none' || value.trim() === '';
+  const lines = md.split('\n');
+  const keyRe = new RegExp(`^${key}\\s*:`, 'i');
+  let close = -1;
+  if (lines[0] === '---') {
+    for (let i = 1; i < lines.length; i += 1) {
+      if (/^---/.test(lines[i]!)) {
+        close = i;
+        break;
+      }
+    }
+  }
+  if (close === -1) {
+    // frontmatter なし。削除は無変更、設定は先頭に新設する。
+    if (remove) return md;
+    return `---\n${key}: ${value}\n---\n\n${md}`;
+  }
+  const out: string[] = [];
+  let done = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (i > 0 && i < close && keyRe.test(lines[i]!.trim())) {
+      if (!remove && !done) {
+        out.push(`${key}: ${value}`);
+        done = true;
+      }
+      continue; // 削除対象、または置換済みの重複行は落とす
+    }
+    if (i === close && !remove && !done) {
+      out.push(`${key}: ${value}`); // キー行が無ければ閉じ --- の直前に追加
+      done = true;
+    }
+    out.push(lines[i]!);
+  }
+  return out.join('\n');
+}
+
 // インライン要素をMarkdownへ。テキストはそのまま、装飾は記法に戻す。
 export function inlineToMd(node: Node): string {
   if (node.nodeType === TEXT) return node.textContent ?? '';

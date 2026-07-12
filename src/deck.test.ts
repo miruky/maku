@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DECO_STYLES,
   deckRatio,
   parseAutoslideMs,
   parseDeck,
   resolveAnim,
+  resolveDeco,
   setBlockMarker,
   slideRanges,
   stripRevealDirectiveLines,
@@ -547,5 +549,50 @@ describe('登場アニメ(anim:)', () => {
   it('スライド指定が frontmatter を上書きする', () => {
     const deck = parseDeck('---\nanim: fade\n---\n\n<!-- anim: zoom -->\n# x');
     expect(resolveAnim(deck.slides[0]!, deck.meta)).toBe('zoom');
+  });
+});
+
+describe('背景装飾(deco:)', () => {
+  it('スライドの <!-- deco: aurora --> を取り込む', () => {
+    const s = parseDeck('<!-- deco: aurora -->\n# x').slides[0]!;
+    expect(s.deco).toBe('aurora');
+    expect(resolveDeco(s, {})).toBe('aurora');
+  });
+  it('許可リスト外の値は無視する(deco 未設定・無装飾のまま)', () => {
+    const s = parseDeck('<!-- deco: evil"onload -->\n# x').slides[0]!;
+    expect(s.deco).toBeUndefined();
+    expect(resolveDeco(s, {})).toBe('');
+  });
+  it("'none' は無装飾(空を返す)", () => {
+    const s = parseDeck('<!-- deco: none -->\n# x').slides[0]!;
+    expect(s.deco).toBe('none');
+    expect(resolveDeco(s, {})).toBe('');
+  });
+  it('大文字小文字を問わない(小文字化して検証・保存)', () => {
+    const s = parseDeck('<!-- deco: MESH -->\n# x').slides[0]!;
+    expect(s.deco).toBe('mesh');
+    expect(resolveDeco(s, {})).toBe('mesh');
+  });
+  it('frontmatter deco: がデッキ既定になる', () => {
+    const deck = parseDeck('---\ndeco: dots\n---\n\n# x');
+    expect(resolveDeco(deck.slides[0]!, deck.meta)).toBe('dots');
+  });
+  it('frontmatter の不正値も無視して空を返す', () => {
+    const deck = parseDeck('---\ndeco: sparkle\n---\n\n# x');
+    expect(resolveDeco(deck.slides[0]!, deck.meta)).toBe('');
+  });
+  it('スライド指定が frontmatter を上書きする', () => {
+    const deck = parseDeck('---\ndeco: dots\n---\n\n<!-- deco: wave -->\n# x');
+    expect(resolveDeco(deck.slides[0]!, deck.meta)).toBe('wave');
+  });
+  it("スライドの 'none' が frontmatter 既定を解除する", () => {
+    const deck = parseDeck('---\ndeco: dots\n---\n\n<!-- deco: none -->\n# x');
+    expect(resolveDeco(deck.slides[0]!, deck.meta)).toBe('');
+  });
+  it('許可リストの全スタイルがディレクティブとして受理される', () => {
+    for (const id of DECO_STYLES) {
+      const s = parseDeck(`<!-- deco: ${id} -->\n# x`).slides[0]!;
+      expect(s.deco).toBe(id);
+    }
   });
 });

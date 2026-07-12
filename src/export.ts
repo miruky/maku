@@ -1,4 +1,5 @@
-import { deckRatio, type Deck } from './deck';
+import { deckRatio, type Deck, type Slide } from './deck';
+import { bakeDecoGradients, bakeDecoPseudoBackground } from './export-deco';
 import { fitSlideBody } from './fit';
 import { escapeHtml } from './markdown';
 import { typesetMermaid } from './mermaid';
@@ -33,11 +34,211 @@ export function deckFilename(meta: Record<string, string>): string {
 }
 
 // 単一スライド画像のファイル名。番号はゼロ埋めして並び順を保つ。
-export function slideImageName(meta: Record<string, string>, index: number): string {
-  return `${deckFilename(meta)}-${String(index + 1).padStart(2, '0')}.png`;
+// total(総枚数)を渡すと桁数をそれに合わせる(100枚超のデッキでも名前順=スライド順)。
+// 省略時は従来どおり最低2桁(呼び出し元の後方互換のため省略可能にしている)。
+export function slideImageName(meta: Record<string, string>, index: number, total?: number): string {
+  const digits = Math.max(2, String(Math.max(total ?? 0, index + 1)).length);
+  return `${deckFilename(meta)}-${String(index + 1).padStart(digits, '0')}.png`;
+}
+
+// PDF ページの向きをピクセル寸法から導出する(正方形は landscape 扱い)。
+// jsPDF は orientation と format の縦横が食い違うと寸法を勝手に入れ替えるため、
+// 縦長デッキ(size: 9:16 等)では portrait を明示しないとページが破綻する。
+export function pdfOrientation(W: number, H: number): 'landscape' | 'portrait' {
+  return W >= H ? 'landscape' : 'portrait';
+}
+
+// 印刷用の @page ルールを生成する純関数(doPrint が <style id="print-page-size"> として注入)。
+// CSS 固定値ではブラウザ既定の用紙(レター等)になり、デッキ比(16:9 等)と紙面が一致しない。
+// ページ寸法をデッキ比で明示し、余白ゼロの縁なし1スライド=1ページにする。
+// 横長・縦長どちらの比率でもそのまま寸法へ反映される(landscape 固定にしない)。
+export function buildPrintPageStyle(meta: Record<string, string>): string {
+  const { w, h } = deckRatio(meta);
+  const H = Math.round((BASE_W * h) / w);
+  return `@page { size: ${BASE_W}px ${H}px; margin: 0; }`;
+}
+
+// デッキ・自由配置(overlay)から外部(http/https)画像のURLを収集する純関数。
+// html2canvas 系は CORS 不許可の画像を「例外を投げず黙って描かない」ため、書き出し前に
+// この一覧を fetch 検査して「画像が欠けたのに成功トースト」になる事故を防ぐ(UI配線は呼び出し側)。
+// 対象: md 本文の ![](http…)、bg: のURL、overlay の画像図形の src。data:/相対パスは対象外。
+export function collectRemoteImages(
+  deck: Deck,
+  overlay?: Overlay,
+): { slide: number; url: string }[] {
+  const out: { slide: number; url: string }[] = [];
+  const seen = new Set<string>();
+  const add = (slide: number, url: string): void => {
+    if (!/^https?:\/\//i.test(url)) return; // data:・相対パスは同梱/同一オリジンなので除外
+    const key = `${slide} ${url}`;
+    if (seen.has(key)) return; // 同一スライド内の重複は1件に(スライドをまたぐ分は残す)
+    seen.add(key);
+    out.push({ slide, url });
+  };
+  const imgRe = /!\[[^\]]*\]\(\s*<?([^)\s<>]+)>?(?:\s+["'][^)]*["'])?\s*\)/g;
+  deck.slides.forEach((s, i) => {
+    const md = [s.content, ...(s.columns ?? [])].join('\n');
+    for (let m = imgRe.exec(md); m; m = imgRe.exec(md)) add(i, m[1]!);
+    if (s.background) add(i, s.background);
+    if (overlay) {
+      for (const sh of slideOverlay(overlay, s.id ?? '').shapes) {
+        if (sh.kind === 'image' && sh.src) add(i, sh.src);
+      }
+    }
+  });
+  return out;
+}
+
+// スライドに QR コード(```qr フェンス)が含まれるかどうかを判定する純関数。
+// PDF/PPTX は既定でスライド画像を JPEG(非可逆)で埋め込み容量を抑えているが、
+// QR は隣接モジュールの境界がわずかに滲むだけでスキャン不能になり得るため、
+// QR を含むスライドだけは PNG(可逆)で埋め込む(含まないスライドは従来通り JPEG のまま)。
+// 判定はレンダリング結果の DOM ではなく元の Markdown(```qr フェンスの有無)で行う
+// (exportPdf/exportPptx が実際に持っている deck.slides から、DOM を作らずに判定できる)。
+const QR_FENCE_RE = /^\s*(?:```|~~~)\s*qr(?:\s.*)?$/im;
+export function slideNeedsLosslessImage(slide: Pick<Slide, 'content' | 'columns'>): boolean {
+  const md = [slide.content, ...(slide.columns ?? [])].join('\n');
+  return QR_FENCE_RE.test(md);
 }
 
 type Html2Canvas = (el: HTMLElement, opts?: Record<string, unknown>) => Promise<HTMLCanvasElement>;
+
+// html2canvas-pro はクローンを描く際、grid-template-columns が cq単位(cqw等)や属性セレクタ
+// (例: .grid[style*='--cells:4'])由来の上書きに依存していると、実際のレイアウト(2×2等)通りに
+// 再現できず列崩れする(例: grid レイアウトが1×Nへ崩壊)。実DOMで確定した computed 値(絶対px)を
+// 書き出し直前に焼き込み、あいまいさを断つ(画面側は無変更。書き出し用の一時DOMだけに作用する)。
+function freezeGridTemplates(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>('*').forEach((el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'grid' || cs.display === 'inline-grid') {
+      el.style.gridTemplateColumns = cs.gridTemplateColumns;
+      el.style.gridTemplateRows = cs.gridTemplateRows;
+    }
+  });
+}
+
+// QRカード(.qr-block svg)は <svg> 要素自身に padding/background/border-radius/box-shadow を
+// 当てて「白カード+枠」の見た目を作っている(CSS: .qr-block svg { padding:2cqmin;
+// background:#fff; border-radius:6px; box-shadow:… }。svg 自体も内部に viewBox 全体を
+// 塗る白い <rect> を持つ二重構造)。html2canvas-pro は <svg> のような置換要素に直接当てた
+// padding を正しく扱えず、QR パターン(svgの中身)がカードの内側基準ではなく外枠基準の
+// 位置にずれて描かれる(右・下に約 padding 分ずれる。カード自体の背景・角丸・影の位置は
+// 正しい)。書き出し用のオフスクリーンDOMだけを対象に、カードの見た目(padding・背景・
+// 角丸・影)を素の <div> ラッパーへ移し、svg 自体は無装飾のまま等倍で内側に置くことで
+// 回避する(画面側のCSS・DOMには一切触れない。見た目の総サイズ・位置は不変)。
+function fixQrCardPadding(root: HTMLElement): void {
+  root.querySelectorAll<SVGElement>('.qr-block svg').forEach((svg) => {
+    const el = svg as unknown as HTMLElement;
+    const cs = getComputedStyle(el);
+    if (!cs.padding || parseFloat(cs.padding) === 0) return; // パディングが無ければ対象外
+    const rect = svg.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return;
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText =
+      `box-sizing:border-box;width:${rect.width}px;height:${rect.height}px;` +
+      `padding:${cs.padding};background:${cs.backgroundColor};border-radius:${cs.borderRadius};` +
+      `box-shadow:${cs.boxShadow};display:block;`;
+    svg.replaceWith(wrapper);
+    wrapper.appendChild(svg);
+    svg.style.setProperty('width', '100%');
+    svg.style.setProperty('height', 'auto');
+    svg.style.setProperty('padding', '0');
+    svg.style.setProperty('background', 'none');
+    svg.style.setProperty('border-radius', '0');
+    svg.style.setProperty('box-shadow', 'none');
+    svg.style.setProperty('display', 'block');
+  });
+}
+
+// 「同じ行番号が連続する区間」へグルーピングする純関数(テスト容易性のため、DOM の
+// getClientRects 依存部分から切り離してある)。lineOfChar[i] は文字 i が属する行番号。
+export function groupConsecutiveSegments(lineOfChar: number[]): { start: number; end: number }[] {
+  if (lineOfChar.length === 0) return [];
+  const out: { start: number; end: number }[] = [];
+  let segStart = 0;
+  for (let i = 1; i <= lineOfChar.length; i += 1) {
+    if (i === lineOfChar.length || lineOfChar[i] !== lineOfChar[segStart]) {
+      out.push({ start: segStart, end: i });
+      segStart = i;
+    }
+  }
+  return out;
+}
+
+// インラインの `code`/`mark`(==ハイライト==)が複数行に折り返すと、画面では
+// box-decoration-break: clone(CSS)で行ごとに独立した背景・角丸が描かれるが、
+// html2canvas-pro はこの CSS プロパティを解釈できず、全行をまたぐ外接矩形1枚の
+// 背景を敷いてしまい文字に重なってしまう(layouts 等の複数行コード/ハイライトで発生)。
+//
+// 過去の実装は「行ごとに独立した同タグ要素へ分解してから html2canvas に渡す」方式
+// (box-decoration-break の DOM ポリフィル)だったが、html2canvas-pro には
+// 「同一親を持つインライン要素が改行をまたいで2つ以上に分かれる」DOM 形そのものに対する
+// 別の重大な既知不具合があり(分解の仕方・タグ名・区切り文字の有無に関わらず発生する。
+// 検証済み: overflow-wrap の値、display:inline-block化、別タグ化、ゼロ幅スペース/実スペースの
+// 挿入のいずれでも回避できない)、対象要素の背景だけでなく先行するテキスト/strong/em ごと
+// 消え、背景チップが段落全幅に間延びする形で描画が壊れる。DOM 構造を分解する限りこの不具合を
+// 避けられないため、本関数は方針を変える: 元の要素(単一のタグ・単一のテキストノード)は
+// 一切分解せず、背景だけを透明にし(`background: none`)、実測した行ごとのフラグメント矩形
+// (`el.getClientRects()`。box-decoration-break: clone 込みでブラウザが計算した「行ごとに
+// 独立した」矩形がそのまま得られる)に絶対配置の背景 div を敷く。これで:
+//   - 文字そのものは元の単一要素のまま(html2canvas は「複数行に分かれた1個のテキスト」
+//     という、素通りできる通常のケースしか扱わずに済む → 例の不具合を踏まない)。
+//   - 背景の色・角丸・行ごとの独立(クローンと同じ見た目)は自前の div で正確に再現できる。
+// フェンスコードブロック(<pre><code>)内の code は対象外(行範囲ハイライトは既に
+// <div class="cl">ごとの独立要素で解決済み。background:none で背景も持たないため、
+// このバグの対象にならない)。
+export function splitWrappedInlineDecorations(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>('code, mark').forEach((el) => {
+    if (el.tagName === 'CODE' && el.closest('pre')) return;
+    const rects = el.getClientRects();
+    if (rects.length <= 1) return; // 折り返していなければ何もしない(背景はそのままでよい)
+    const slide = el.closest<HTMLElement>('.slide');
+    if (!slide) return;
+    // .slide を明示的なスタッキングコンテキストにする(position は CSS で absolute 済み)。
+    // これにより、これから敷く背景 div を z-index:-1 で「.slide 自身の背景の上・
+    // 本文(z-index:auto の通常フロー)の下」に確実に沈められる
+    // (position:absolute の子は既定では z-index:auto でも通常フロー内容より手前に
+    // 描かれてしまうため、負の z-index による明示的な繰り下げが必要)。
+    if (slide.style.zIndex === '') slide.style.zIndex = '0';
+    const slideBox = slide.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const bg = cs.backgroundColor;
+    const radius = cs.borderRadius;
+    for (const r of Array.from(rects)) {
+      const bgEl = document.createElement('div');
+      bgEl.style.cssText =
+        `position:absolute;left:${r.left - slideBox.left}px;top:${r.top - slideBox.top}px;` +
+        `width:${r.width}px;height:${r.height}px;background:${bg};border-radius:${radius};` +
+        `z-index:-1;pointer-events:none;`;
+      slide.appendChild(bgEl);
+    }
+    el.style.background = 'none';
+  });
+}
+
+// html2canvas-pro は、和文の閉じ約物(、/。等)の直後に開き約物(【/「/『/（等の全角括弧類)が
+// 続くテキストノードを描く際、内部のUAX#14行分割実装の文字クラス隣接判定を誤り、開き約物
+// 側の1文字だけを描画から欠落させる(文字幅は保持されたまま空白になる。word-break/line-break
+// の値には無関係で、素の word-break: normal / line-break: normal でも再現する
+// html2canvas-pro 自体のバグ。tpl-company p1 の副題「【技術】の力で、【暮らし】…」の
+// 2つ目の「【」が消える不具合で確認・再現・切り分け済み)。
+// 該当の文字境界にだけ U+2060(WORD JOINER: 幅ゼロ・前後での改行も禁止する不可視文字)を
+// 差し込み、隣接する文字クラスの組を崩すことでこの欠落を回避する(見た目・折返し位置は
+// 変わらない。画面側のDOM/CSSには一切触れず、書き出し用クローンのテキストノードだけに作用する)。
+const CLOSING_PUNCT = '、。，．；：';
+const OPENING_PUNCT = '「『【（〔〈《';
+const BRACKET_ADJACENCY_RE = new RegExp(`([${CLOSING_PUNCT}])([${OPENING_PUNCT}])`, 'g');
+
+export function fixCjkBracketDropBug(root: HTMLElement): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+  for (const node of nodes) {
+    const text = node.data;
+    if (!BRACKET_ADJACENCY_RE.test(text)) continue;
+    node.data = text.replace(BRACKET_ADJACENCY_RE, '$1⁠$2');
+  }
+}
 
 async function renderSlideCanvas(
   deck: Deck,
@@ -52,10 +253,18 @@ async function renderSlideCanvas(
   holder.style.cssText = `position:fixed;left:-99999px;top:0;width:${W}px;height:${H}px;pointer-events:none;`;
   const root = document.createElement('div');
   root.style.cssText = `width:${W}px;height:${H}px;position:relative;container-type:size;overflow:hidden;`;
+  // 画像枠の「ここに画像をドロップ」案内はエディタ専用のUI装飾。ラスタ書き出し(PDF/PPTX/PNG)
+  // には焼き込まない(CSSが [data-exporting] を見て非表示にする。空枠自体は従来通り残す)。
+  root.dataset.exporting = 'true';
   applyTheme(root, theme);
   for (const [k, v] of Object.entries(themeOverrides(deck.meta))) root.style.setProperty(k, v);
   const bg = theme.vars['--bg'] ?? '#ffffff';
   root.style.background = bg;
+  // .deck-root は color: var(--fg) を持つが、この root は .deck-root クラスを付けない
+  // (角丸・box-shadow等のUIクロムを書き出しに持ち込まないため)。そのため明示しないと
+  // body { color: var(--ui-ink) } が継承され、本文色を持たない p/li 等の文字色が
+  // アプリのUIインク色に化ける(夜テーマで白文字が暗色に沈む主因)。
+  root.style.color = theme.vars['--fg'] ?? '#111';
   root.innerHTML = slideHtmlMapped(deck.slides[index]!, {
     meta: deck.meta,
     index,
@@ -74,8 +283,31 @@ async function renderSlideCanvas(
   await typesetMath(root);
   await typesetMermaid(root);
   await typesetQr(root);
+  // フォント(KaTeX の woff2 等)のロード完了と1フレームの反映を待つ。初回書き出しで
+  // フォント未確定のまま fit 測定・ラスタライズが走ると、グリフ崩れや縮小率誤りが出る。
+  await document.fonts.ready;
+  await new Promise(requestAnimationFrame);
   // はみ出す本文は枠に収める(画面表示と同じ縮小をラスタ書き出しにも適用)。
   if (slide instanceof HTMLElement) fitSlideBody(slide);
+  // 和文の閉じ約物+開き約物の隣接で1文字欠落する html2canvas-pro のバグ対策
+  // (word-break/line-break の値には無関係。テキストノードへの処理なのでタイミングは
+  // 問わないが、他のテキスト系対策と並べて置く)。
+  fixCjkBracketDropBug(root);
+  // 複数行に折り返した code/mark の背景が外接矩形1枚になる対策(html2canvas-pro は
+  // box-decoration-break を解釈できないため、行ごとに独立した要素へ分解する)。
+  // fitSlideBody 後(最終レイアウト確定後)・html2canvas 前に行う必要がある。
+  splitWrappedInlineDecorations(root);
+  // QRカードの画像ズレ対策(html2canvas-pro が svg 自身の padding を誤って扱う)。
+  fixQrCardPadding(root);
+  // grid レイアウトの列崩れ対策(cq単位/属性セレクタ由来の解決を確定値へ焼き込む)。
+  freezeGridTemplates(root);
+  // deco 背景の巨大楕円 radial-gradient 対策(html2canvas-pro のcanvas pattern位置ずれを回避)。
+  if (slide instanceof HTMLElement && slide.dataset.deco) {
+    bakeDecoGradients(slide, W, H);
+    // glass 等、::before 疑似要素に background-image を持つ deco 用(パネルの光沢グラデ)。
+    bakeDecoPseudoBackground(slide, '::before', W, H);
+    bakeDecoPseudoBackground(slide, '::after', W, H);
+  }
   try {
     return await html2canvas(root, {
       useCORS: true,
@@ -103,13 +335,27 @@ export async function exportPdf(
 ): Promise<void> {
   if (deck.slides.length === 0) return;
   const { W, H } = dims(deck);
-  const [h2c, jspdf] = await Promise.all([import('html2canvas'), import('jspdf')]);
+  const [h2c, jspdf] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
   const html2canvas = h2c.default as unknown as Html2Canvas;
-  const pdf = new jspdf.jsPDF({ orientation: 'landscape', unit: 'px', format: [W, H] });
+  // 向きはデッキ比から導出(縦長デッキ対応)。px_scaling で PDF の物理寸法メタデータを
+  // CSS px 基準(96dpi)に正す(無指定だと 72dpi 扱いになり寸法が 4/3 倍ずれる)。
+  const orientation = pdfOrientation(W, H);
+  const pdf = new jspdf.jsPDF({
+    orientation,
+    unit: 'px',
+    format: [W, H],
+    hotfixes: ['px_scaling'],
+  });
   for (let i = 0; i < deck.slides.length; i += 1) {
     const canvas = await renderSlideCanvas(deck, theme, i, html2canvas, W, H, overlay);
-    if (i > 0) pdf.addPage([W, H], 'landscape');
-    pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, W, H);
+    if (i > 0) pdf.addPage([W, H], orientation);
+    // QR を含むスライドだけ PNG(可逆)で埋め込む(モジュール境界のJPEGノイズでスキャン
+    // 不能になるのを防ぐ)。他のスライドは従来通り JPEG で容量を抑える。
+    if (slideNeedsLosslessImage(deck.slides[i]!)) {
+      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, W, H);
+    } else {
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, W, H);
+    }
     onProgress?.(i + 1, deck.slides.length);
   }
   pdf.save(`${deckFilename(deck.meta)}.pdf`);
@@ -125,7 +371,7 @@ export async function renderSlidePng(
   const slide = deck.slides[index];
   if (!slide) throw new Error('スライドがありません');
   const { W, H } = dims(deck);
-  const h2c = await import('html2canvas');
+  const h2c = await import('html2canvas-pro');
   const html2canvas = h2c.default as unknown as Html2Canvas;
   const canvas = await renderSlideCanvas(deck, theme, index, html2canvas, W, H, overlay);
   return canvas.toDataURL('image/png');
@@ -230,6 +476,9 @@ export async function exportHtml(deck: Deck, theme: Theme, overlay?: Overlay): P
   holder.style.cssText = 'position:fixed;left:-99999px;top:0;';
   const deckRoot = document.createElement('div');
   deckRoot.className = 'deck-root';
+  // 画像枠の「ここに画像をドロップ」案内はエディタ専用のUI装飾。単体HTML書き出しには
+  // 焼き込まない(CSSが [data-exporting] を見て非表示にする。空枠自体は従来通り残す)。
+  deckRoot.dataset.exporting = 'true';
   applyTheme(deckRoot, theme);
   for (const [k, v] of Object.entries(themeOverrides(deck.meta))) deckRoot.style.setProperty(k, v);
   deckRoot.style.setProperty('--deck-ar', `${w} / ${h}`);
@@ -262,6 +511,9 @@ export async function exportHtml(deck: Deck, theme: Theme, overlay?: Overlay): P
     slideEls[0]?.classList.add('active');
     // 配布物にはコピーボタンの実体を残さない(ビューアJSが無く機能しないため。CSSでも保険)。
     deckRoot.querySelectorAll('.code-copy').forEach((b) => b.remove());
+    // フォント確定と1フレームの反映を待ってから測定する(初回書き出しの縮小率誤りを防ぐ)。
+    await document.fonts.ready;
+    await new Promise(requestAnimationFrame);
     // はみ出す本文は枠に収める(縮小率はサイズ非依存なのでビューアの表示サイズでも有効)。
     slideEls.forEach((el) => fitSlideBody(el));
     // 計測用の実寸インラインは外す(ビューア側の応答的サイズ調整を妨げないため)。
@@ -284,7 +536,7 @@ export async function exportPptx(
 ): Promise<void> {
   if (deck.slides.length === 0) return;
   const { W, H } = dims(deck);
-  const [h2c, pptxMod] = await Promise.all([import('html2canvas'), import('pptxgenjs')]);
+  const [h2c, pptxMod] = await Promise.all([import('html2canvas-pro'), import('pptxgenjs')]);
   const html2canvas = h2c.default as unknown as Html2Canvas;
   const PptxGenJS = pptxMod.default;
   const pres = new PptxGenJS();
@@ -298,7 +550,14 @@ export async function exportPptx(
   for (let i = 0; i < deck.slides.length; i += 1) {
     const canvas = await renderSlideCanvas(deck, theme, i, html2canvas, W, H, overlay);
     const slide = pres.addSlide();
-    slide.addImage({ data: canvas.toDataURL('image/png'), x: 0, y: 0, w: '100%', h: '100%' });
+    // 背景は必ず不透過で塗られるため透過は不要。JPEG(PDFと同品質)で容量を大幅に抑える
+    // (PNG だと数十枚デッキの .pptx が数十MBに膨張し、Googleスライド取込も遅くなる)。
+    // ただし QR を含むスライドだけは PNG(可逆)にする(モジュール境界のJPEGノイズで
+    // スキャン不能になるのを防ぐ。他のスライドの容量には影響しない)。
+    const imgData = slideNeedsLosslessImage(deck.slides[i]!)
+      ? canvas.toDataURL('image/png')
+      : canvas.toDataURL('image/jpeg', 0.94);
+    slide.addImage({ data: imgData, x: 0, y: 0, w: '100%', h: '100%' });
     const notes = deck.slides[i]!.notes;
     if (notes) slide.addNotes(notes);
     onProgress?.(i + 1, deck.slides.length);

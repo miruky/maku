@@ -1,4 +1,4 @@
-import { fenceScanner, resolveAnim, type Slide } from './deck';
+import { fenceScanner, resolveAnim, resolveDeco, type Slide } from './deck';
 import { escapeHtml, inline, renderMarkdown, renderMarkdownMapped } from './markdown';
 
 export function slideClassName(slide: Slide): string {
@@ -10,6 +10,13 @@ export function slideClassName(slide: Slide): string {
 function slideAnimAttr(slide: Slide, ctx?: SlideCtx): string {
   const effect = resolveAnim(slide, ctx?.meta ?? {});
   return effect ? ` data-anim="${effect}"` : '';
+}
+
+// 背景装飾を .slide の data-deco に載せる(CSS が [data-deco=…] で分岐)。
+// 無指定/none のときは属性を出さない。値は deck.ts の許可リストで検証済みなので安全。
+function slideDecoAttr(slide: Slide, ctx?: SlideCtx): string {
+  const style = resolveDeco(slide, ctx?.meta ?? {});
+  return style ? ` data-deco="${style}"` : '';
 }
 
 // url('…') の単一引用符や style 属性の二重引用符を抜け出せる文字を
@@ -449,7 +456,7 @@ function slideChromeHtml(slide: Slide, ctx: SlideCtx): string {
 // 1枚分のスライド要素。一覧のサムネイルにも使う。ctx を渡すとヘッダ/フッタ/ページ番号を付ける。
 export function slideHtml(slide: Slide, ctx?: SlideCtx): string {
   return (
-    `<div class="${slideClassName(slide)}"${slideStyleAttr(slide)}${slideAnimAttr(slide, ctx)}>` +
+    `<div class="${slideClassName(slide)}"${slideStyleAttr(slide)}${slideAnimAttr(slide, ctx)}${slideDecoAttr(slide, ctx)}>` +
     `<div class="slide-body">${slideInnerHtml(slide)}${tocHtml(slide, ctx)}</div>` +
     (ctx ? slideChromeHtml(slide, ctx) : '') +
     `</div>`
@@ -463,7 +470,7 @@ export function slideInnerHtmlMapped(slide: Slide): string {
 
 export function slideHtmlMapped(slide: Slide, ctx?: SlideCtx): string {
   return (
-    `<div class="${slideClassName(slide)}"${slideStyleAttr(slide)}${slideAnimAttr(slide, ctx)}>` +
+    `<div class="${slideClassName(slide)}"${slideStyleAttr(slide)}${slideAnimAttr(slide, ctx)}${slideDecoAttr(slide, ctx)}>` +
     `<div class="slide-body">${slideInnerHtmlMapped(slide)}${tocHtml(slide, ctx)}</div>` +
     (ctx ? slideChromeHtml(slide, ctx) : '') +
     `</div>`

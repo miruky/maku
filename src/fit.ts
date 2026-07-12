@@ -23,7 +23,19 @@ export function fitSlideBody(slide: HTMLElement): void {
   const scale = Math.min(1, availW / needW, availH / needH);
   // ごく僅かなはみ出しは無視(端数で常時スケールしてにじませない)。
   if (scale < 0.995) {
-    body.style.transformOrigin = 'top center';
+    // .slide は flex-direction:column で、既定は justify-content:flex-start(本文は上詰め)。
+    // layout-center/layout-title は justify-content:center(本文は縦中央寄せ)。
+    // flex の位置決めは(transform を無視した)縮小前の自然な高さで計算されるため、
+    // 中央寄せレイアウトで本文が枠を大きく超えると、本文の中心は枠の中心と一致するが、
+    // 天地はそこから自然な高さの半分ずつはみ出た位置になる。transform-origin を
+    // 'top center' のまま縮小すると天辺(はみ出た側)を固定して縮むため、見出しなどの
+    // 上端がスライド物理上端(y=0)より上に取り残されて上半分が切れる
+    // (toc+layout:center の組み合わせで確認)。中央寄せレイアウトでは本文中心が
+    // 既に枠の中心と一致しているため、'center center' を起点に縮めれば天地とも
+    // 対称に縮み、枠内に正しく収まる(上詰めレイアウトは従来通り 'top center' のまま
+    // 見出しを上端に固定して下側だけ縮める)。
+    const centered = cs.justifyContent === 'center';
+    body.style.transformOrigin = centered ? 'center center' : 'top center';
     body.style.transform = `scale(${scale.toFixed(4)})`;
   }
 }
