@@ -2333,6 +2333,8 @@ body {
   display: flex;
   flex-direction: column;
   background: var(--ui-panel);
+  /* .deck-root の子に移されるため { color: var(--fg) } を継承してしまう。UIは --ui-ink 固定。 */
+  color: var(--ui-ink);
   border: 1px solid var(--ui-line);
   border-radius: var(--r-md);
   box-shadow: var(--shadow-pop);
@@ -2439,10 +2441,14 @@ body {
   position: fixed;
   inset: 0;
   z-index: 30;
-  background: color-mix(in srgb, var(--ui-bg) 85%, transparent);
-  backdrop-filter: blur(8px);
+  /* 背後のスライド内容がすりガラス越しにうっすら透けて「文字が滲んでいるように」見えていたため、
+     モーダル系オーバーレイは不透明に(見た目の情報量を減らし可読性を優先)。 */
+  background: var(--ui-bg);
   display: flex;
   flex-direction: column;
+  /* フルスクリーン対応で .deck-root の子に移されるため、.deck-root { color: var(--fg) }
+     (スライドテーマの文字色)を継承してしまう。UIクロムは常にテーマ非依存の --ui-ink を使う。 */
+  color: var(--ui-ink);
 }
 
 .overlay-head {
@@ -2678,7 +2684,6 @@ body {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  container-type: size;
   border-radius: var(--r-sm);
   overflow: hidden;
   background: var(--bg);
@@ -2697,10 +2702,61 @@ body {
   box-shadow: 0 0 0 2px var(--ui-accent);
 }
 
-/* チップ内の .slide は装飾レイヤの土台としてだけ使う(本文なし・影や余白は不要)。 */
+/* チップ内の .slide は装飾レイヤの土台としてだけ使う(本文なし・影や余白は不要)。
+   deco の cqw/cqh は実スライド(1280×720超)基準で細部(ドット・方眼・青海波など)の
+   周期を決めているため、チップの実寸(84×47px)に直接 container-type:size を与えると
+   周期が1px未満になりアンチエイリアスで潰れて見えなくなる。4倍の336×189pxで実際に
+   描画し、transform:scale(0.25)で縮小表示することでこれを避ける(実スライド描画・
+   書き出しには影響しない、このセレクタでのみ有効)。 */
 .deco-chip-prev .slide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 336px;
+  aspect-ratio: 16 / 9;
+  container-type: size;
+  transform-origin: 0 0;
+  transform: scale(0.25);
   padding: 0;
   box-shadow: none;
+}
+
+/* dots・grid は本文域を隠す不透明な中央マスクが面積の大半を占める設計(実スライドでは
+   縁にだけ模様が覗く)。チッププレビューではマスクを大きく縮め、模様そのものが見えるようにする。 */
+.deco-chip-prev .slide[data-deco='dots'],
+.deco-chip-prev .slide[data-deco='grid'] {
+  background-image: none !important;
+}
+.deco-chip-prev .slide[data-deco='dots'] {
+  /* このプレビュー用 .slide 自体が親側で scale(0.25) されるため、画面上で見える大きさの
+     4倍で寸法を指定する(円半径4px→画面上1px相当ではなく、画面上で3〜4pxの点になるよう調整)。
+     background-repeat は本番ルール(2レイヤ分の no-repeat, repeat)がレイヤ数不一致のまま
+     残り先頭値(no-repeat)が使われてしまうため、明示的に repeat で上書きする。 */
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, var(--fg) 45%, transparent) 13px, transparent 17px) !important;
+  background-size: 64px 64px !important;
+  background-position: 24px 24px !important;
+  background-repeat: repeat !important;
+}
+.deco-chip-prev .slide[data-deco='grid'] {
+  background-image:
+    repeating-linear-gradient(to right, color-mix(in srgb, var(--fg) 32%, transparent) 0 5px, transparent 5px 64px),
+    repeating-linear-gradient(to bottom, color-mix(in srgb, var(--fg) 32%, transparent) 0 5px, transparent 5px 64px) !important;
+}
+/* spotlight は中央の淡いアクセント光(7〜16%)+縁の暗いヴィネットで、実スライドでは
+   「気づいたら効いている」控えめさが狙い。極小チップでは中央光だけをはっきり見せる。 */
+.deco-chip-prev .slide[data-deco='spotlight'] {
+  background-image:
+    radial-gradient(60% 55% at 50% 40%, color-mix(in srgb, var(--accent) 55%, transparent), transparent 72%) !important;
+}
+
+/* deco の低アルファ効果は明るい --bg にほぼ溶けて見えなくなるため、プレビューだけ
+   中間トーンの地(テーマの bg/fg を混ぜた灰)に載せてコントラストを確保する
+   (「なし」チップは何もない見た目のまま残す)。background は使わない(ショートハンドだと
+   background-image を none にリセットしてしまい、deco の本体グラデーションが消える)。 */
+.deco-chip-prev .slide[data-deco]:not([data-deco='none']) {
+  background-color: color-mix(in srgb, var(--bg) 55%, var(--fg) 45%);
+  filter: saturate(2.2);
 }
 
 .deco-chip-name {
