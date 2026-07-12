@@ -557,6 +557,16 @@ body {
   text-wrap: balance;
 }
 
+/* 見出し(h1〜h3)の日本語禁則: 熟語(「半日」「消耗」「時間」等)の途中や助詞の孤立
+   (「〜方に」等)での不自然な改行を避け、意味のまとまり(文節相当)を優先して折り返す。
+   Chromium 119+ が対応(未対応環境は無害に無視され、従来の折返しのまま)。 */
+.slide h1,
+.slide h2,
+.slide h3 {
+  word-break: auto-phrase;
+  line-break: strict;
+}
+
 /* タイトルはディスプレイ級に。大きく・字間を詰め・行間を締めて、表紙やリード見出しに「強さ」を出す。 */
 .slide h1 {
   font-size: 2.55em;
@@ -1323,17 +1333,28 @@ body {
   font-variant-numeric: tabular-nums;
   margin: 0;
   word-break: keep-all;
+  /* .slide-body の overflow-wrap: anywhere は「はみ出し防止の最終手段」として
+     word-break: keep-all より優先されてしまい、「1,440時/間」のように熟語の
+     途中で割ってでも折り返す挙動になる。数値+単位は必ず1つのまとまりとして
+     扱いたいので、この緊急折返しだけを無効化する(はみ出す場合は下の
+     .stat-unit の nowrap 側で「単位ごと次の行に送る」形に留める)。 */
+  overflow-wrap: normal;
 }
 .stat-unit {
   font-size: 0.5em;
   color: var(--accent);
   margin-left: 0.1em;
+  /* 単位(「時間」等)自体は途中で改行させない。数値と1行に収まらない時は
+     単位ごと次の行に送られるだけになり、「時」「間」の泣き別れを防ぐ。 */
+  white-space: nowrap;
 }
 .stat-label {
   font-size: 2.5cqh;
   line-height: 1.5;
   color: var(--muted, var(--fg));
   max-width: 30ch;
+  word-break: auto-phrase;
+  line-break: strict;
 }
 .stat-label > * {
   margin: 0;
@@ -1467,6 +1488,9 @@ body {
   font-size: 6.2cqh;
   line-height: 1.45;
   text-wrap: balance;
+  /* 「半日」等の熟語が行またぎで泣き別れしないよう文節優先で折り返す(h1〜h3と同じ規律)。 */
+  word-break: auto-phrase;
+  line-break: strict;
 }
 .quote-text > * {
   max-width: none;
