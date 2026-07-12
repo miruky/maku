@@ -7,6 +7,7 @@ import {
   buildStandaloneHtml,
   collectRemoteImages,
   deckFilename,
+  fixCjkBracketDropBug,
   groupConsecutiveSegments,
   pdfOrientation,
   slideImageName,
@@ -369,5 +370,50 @@ describe('splitWrappedInlineDecorations', () => {
     splitWrappedInlineDecorations(root);
     expect(code.style.background).toBe('');
     expect(root.querySelectorAll('.slide > div')).toHaveLength(0);
+  });
+});
+
+// html2canvas-pro は「閉じ約物(、/。等)の直後に開き約物(【/「等)が続く」テキストを
+// 描く際、開き約物の1文字を欠落させる(tpl-company p1 の「【技術】の力で、【暮らし】…」の
+// 2つ目の「【」が消える不具合。word-break/line-break の値に関わらず再現する html2canvas-pro
+// 自体のバグと切り分け済み)。U+2060(WORD JOINER)を差し込んで隣接を崩す対策の回帰テスト。
+describe('fixCjkBracketDropBug', () => {
+  it('閉じ約物+開き約物の間に WORD JOINER (U+2060) を差し込む', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div class="slide"><h2>【技術】の力で、【暮らし】をもっと身近に。</h2></div>';
+    fixCjkBracketDropBug(root);
+    const h2 = root.querySelector('h2')!;
+    expect(h2.textContent).toBe('【技術】の力で、⁠【暮らし】をもっと身近に。');
+  });
+
+  it('句点の後の開き括弧にも適用される', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<p>あ。「暮らし」</p>';
+    fixCjkBracketDropBug(root);
+    expect(root.querySelector('p')!.textContent).toBe('あ。⁠「暮らし」');
+  });
+
+  it('該当パターンが無ければテキストノードを一切変更しない', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<p>【技術】の力で暮らしをもっと身近に。</p>';
+    const before = root.querySelector('p')!.textContent;
+    fixCjkBracketDropBug(root);
+    expect(root.querySelector('p')!.textContent).toBe(before);
+  });
+
+  it('半角のカンマ・括弧には適用しない(html2canvas-pro のバグが再現しない組み合わせ)', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<p>あ,(暮らし)</p>';
+    fixCjkBracketDropBug(root);
+    expect(root.querySelector('p')!.textContent).toBe('あ,(暮らし)');
+  });
+
+  it('複数回・複数ノードにまたがっても正しく処理する', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<p>あ、【い】、「う」</p><p>え、（お）</p>';
+    fixCjkBracketDropBug(root);
+    const [p1, p2] = Array.from(root.querySelectorAll('p'));
+    expect(p1!.textContent).toBe('あ、⁠【い】、⁠「う」');
+    expect(p2!.textContent).toBe('え、⁠（お）');
   });
 });

@@ -216,6 +216,30 @@ export function splitWrappedInlineDecorations(root: HTMLElement): void {
   });
 }
 
+// html2canvas-pro は、和文の閉じ約物(、/。等)の直後に開き約物(【/「/『/（等の全角括弧類)が
+// 続くテキストノードを描く際、内部のUAX#14行分割実装の文字クラス隣接判定を誤り、開き約物
+// 側の1文字だけを描画から欠落させる(文字幅は保持されたまま空白になる。word-break/line-break
+// の値には無関係で、素の word-break: normal / line-break: normal でも再現する
+// html2canvas-pro 自体のバグ。tpl-company p1 の副題「【技術】の力で、【暮らし】…」の
+// 2つ目の「【」が消える不具合で確認・再現・切り分け済み)。
+// 該当の文字境界にだけ U+2060(WORD JOINER: 幅ゼロ・前後での改行も禁止する不可視文字)を
+// 差し込み、隣接する文字クラスの組を崩すことでこの欠落を回避する(見た目・折返し位置は
+// 変わらない。画面側のDOM/CSSには一切触れず、書き出し用クローンのテキストノードだけに作用する)。
+const CLOSING_PUNCT = '、。，．；：';
+const OPENING_PUNCT = '「『【（〔〈《';
+const BRACKET_ADJACENCY_RE = new RegExp(`([${CLOSING_PUNCT}])([${OPENING_PUNCT}])`, 'g');
+
+export function fixCjkBracketDropBug(root: HTMLElement): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+  for (const node of nodes) {
+    const text = node.data;
+    if (!BRACKET_ADJACENCY_RE.test(text)) continue;
+    node.data = text.replace(BRACKET_ADJACENCY_RE, '$1⁠$2');
+  }
+}
+
 async function renderSlideCanvas(
   deck: Deck,
   theme: Theme,
@@ -265,6 +289,10 @@ async function renderSlideCanvas(
   await new Promise(requestAnimationFrame);
   // はみ出す本文は枠に収める(画面表示と同じ縮小をラスタ書き出しにも適用)。
   if (slide instanceof HTMLElement) fitSlideBody(slide);
+  // 和文の閉じ約物+開き約物の隣接で1文字欠落する html2canvas-pro のバグ対策
+  // (word-break/line-break の値には無関係。テキストノードへの処理なのでタイミングは
+  // 問わないが、他のテキスト系対策と並べて置く)。
+  fixCjkBracketDropBug(root);
   // 複数行に折り返した code/mark の背景が外接矩形1枚になる対策(html2canvas-pro は
   // box-decoration-break を解釈できないため、行ごとに独立した要素へ分解する)。
   // fitSlideBody 後(最終レイアウト確定後)・html2canvas 前に行う必要がある。
