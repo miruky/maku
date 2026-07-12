@@ -128,7 +128,7 @@ Markdown文書を `parseDeck` がフロントマター・スライド・ディ�
 |:--|:--|
 | 言語 | TypeScript 5(strict) |
 | ビルド | Vite 8 |
-| テスト | Vitest(303テスト) |
+| テスト | Vitest(362テスト) |
 | リンタ | ESLint + Prettier |
 | CI / CD | GitHub Actions |
 | 配信 | GitHub Pages |
