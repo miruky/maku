@@ -1658,11 +1658,46 @@ body {
   border-left: 1px solid var(--rule);
 }
 .media-fig.empty {
+  position: relative;
   background-image: linear-gradient(
     135deg,
     color-mix(in srgb, var(--accent-soft) 70%, var(--bg)),
     var(--accent-soft)
   );
+  border: 0.16cqh dashed color-mix(in srgb, var(--fg) 32%, transparent);
+}
+/* 空の画像枠のアフォーダンス: 破線ボーダー+カメラ絵文字+案内ラベルで
+   「ここに画像をドロップできる」ことを示す(テーマ色に追従、画像は使わない)。
+   書き出し(PDF/PPTX/PNG/単体HTML/印刷)のDOMルートには [data-exporting] が付くため、
+   そちらでは非表示にして焼き込まない(空枠自体のグラデーションはそのまま残す)。 */
+.media-fig.empty::before {
+  content: '\1F4F7';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, calc(-50% - 2.4cqh));
+  font-size: 5cqh;
+  line-height: 1;
+  opacity: 0.6;
+}
+.media-fig.empty::after {
+  content: 'ここに画像をドロップ';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, calc(-50% + 2.6cqh));
+  font-family: var(--body-font);
+  font-size: 1.9cqh;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--fg) 58%, transparent);
+}
+[data-exporting] .media-fig.empty {
+  border: none;
+}
+[data-exporting] .media-fig.empty::before,
+[data-exporting] .media-fig.empty::after {
+  content: none;
 }
 .media-body {
   min-width: 0;

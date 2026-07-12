@@ -535,7 +535,7 @@ theme: ai-hiru-mincho
 
   <div id="live-region" class="sr-only" aria-live="polite" role="status"></div>
 
-  <div id="print-deck" aria-hidden="true"></div>
+  <div id="print-deck" aria-hidden="true" data-exporting="true"></div>
 `;
 
 const $ = <T extends HTMLElement>(id: string): T => app.querySelector<T>(`#${id}`)!;

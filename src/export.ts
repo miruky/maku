@@ -229,6 +229,9 @@ async function renderSlideCanvas(
   holder.style.cssText = `position:fixed;left:-99999px;top:0;width:${W}px;height:${H}px;pointer-events:none;`;
   const root = document.createElement('div');
   root.style.cssText = `width:${W}px;height:${H}px;position:relative;container-type:size;overflow:hidden;`;
+  // 画像枠の「ここに画像をドロップ」案内はエディタ専用のUI装飾。ラスタ書き出し(PDF/PPTX/PNG)
+  // には焼き込まない(CSSが [data-exporting] を見て非表示にする。空枠自体は従来通り残す)。
+  root.dataset.exporting = 'true';
   applyTheme(root, theme);
   for (const [k, v] of Object.entries(themeOverrides(deck.meta))) root.style.setProperty(k, v);
   const bg = theme.vars['--bg'] ?? '#ffffff';
@@ -445,6 +448,9 @@ export async function exportHtml(deck: Deck, theme: Theme, overlay?: Overlay): P
   holder.style.cssText = 'position:fixed;left:-99999px;top:0;';
   const deckRoot = document.createElement('div');
   deckRoot.className = 'deck-root';
+  // 画像枠の「ここに画像をドロップ」案内はエディタ専用のUI装飾。単体HTML書き出しには
+  // 焼き込まない(CSSが [data-exporting] を見て非表示にする。空枠自体は従来通り残す)。
+  deckRoot.dataset.exporting = 'true';
   applyTheme(deckRoot, theme);
   for (const [k, v] of Object.entries(themeOverrides(deck.meta))) deckRoot.style.setProperty(k, v);
   deckRoot.style.setProperty('--deck-ar', `${w} / ${h}`);
