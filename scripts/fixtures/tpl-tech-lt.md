@@ -50,6 +50,7 @@ paginate: true
 
 ---
 
+<!-- layout: center -->
 <!-- reveal: sequential -->
 
 # 〇〇とは
@@ -59,6 +60,8 @@ paginate: true
 - 既存プロジェクトに後付けできる
 
 ---
+
+<!-- layout: center -->
 
 ## 使い方は3行
 

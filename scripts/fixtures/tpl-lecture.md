@@ -27,6 +27,7 @@ paginate: true
 
 ---
 
+<!-- layout: center -->
 <!-- reveal: sequential -->
 
 # きょうのゴール
@@ -50,6 +51,7 @@ paginate: true
 
 ---
 
+<!-- layout: center -->
 <!-- reveal: sequential -->
 
 # 3つの基本用語
@@ -70,6 +72,7 @@ paginate: true
 - 〇〇は1つしか作れない
 - □□は上級者向けの機能
 - 失敗したら最初からやり直し
+- 覚えることが多くて大変そう
 
 ===
 
@@ -78,6 +81,7 @@ paginate: true
 - いくつでも作って使い分けられる
 - □□こそ初心者の味方
 - 途中から何度でもやり直せる
+- 覚える用語は3つだけ
 
 ---
 
