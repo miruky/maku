@@ -333,6 +333,24 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* deco使用時のクローム保護: 背景装飾(コーナー線・ドット・青海波・波柄など)が
+   ヘッダ/フッタ/ページ番号の文字と直接交差すると、文字がやや薄い --muted 色のため
+   線・柄に「貫通」して見え視認性が落ちる(tpl-business のコーナーブラケット×ページ番号、
+   tpl-lecture のドット×ヘッダ、tpl-company の青海波×フッタ等、16種のdecoすべてで
+   起こりうる)。deco の種類を問わず効く共通策として、ヘッダ/フッタ/ページ番号の
+   下地に --bg 由来のウォッシュ(帯/チップ)を敷き、文字の背後にある装飾を弱める。
+   padding分は同量の負のmarginで打ち消し、文字自体の視覚位置は変えない
+   (box-sizing: border-box 前提。auto解決される辺は打ち消しが効かなくても実害なし)。
+   deco 本体(禁止プロパティ検査区間)には触れないため deco.test.ts に影響しない。 */
+.slide[data-deco] .slide-header,
+.slide[data-deco] .slide-footer,
+.slide[data-deco] .slide-pageno {
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  border-radius: 0.5cqh;
+  padding: 0.35cqh 0.6cqw;
+  margin: -0.35cqh -0.6cqw;
+}
+
 /* 目次(<!-- toc -->)。全スライドの見出しを番号付きで縦に並べる。本文(見出し等)の下に出る。 */
 .toc {
   list-style: none;
