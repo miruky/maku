@@ -345,10 +345,15 @@ body {
 .slide[data-deco] .slide-header,
 .slide[data-deco] .slide-footer,
 .slide[data-deco] .slide-pageno {
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  /* 92% だと、チップに重なる装飾線の色が8%透けて薄っすら残り、チップの外に出た瞬間に
+     地の色(装飾線そのまま)へ切り替わる境目が「掠り」として目に付く(business p2、
+     既定配置のコーナーブラケット×ページ番号)。97% へ上げてほぼ完全に隠す。 */
+  background: color-mix(in srgb, var(--bg) 97%, transparent);
   border-radius: 0.5cqh;
-  padding: 0.35cqh 0.6cqw;
-  margin: -0.35cqh -0.6cqw;
+  /* 0.6cqw だと、既定配置のコーナーブラケット(右下)がページ番号のチップ右端と
+     ほぼ触れる距離になり「掠り」に見える(business p2)。1.4cqw へ広げて隙間を持たせる。 */
+  padding: 0.5cqh 1.4cqw;
+  margin: -0.5cqh -1.4cqw;
 }
 
 /* 目次(<!-- toc -->)。全スライドの見出しを番号付きで縦に並べる。本文(見出し等)の下に出る。 */
@@ -764,6 +769,10 @@ body {
   border-radius: 10px;
   padding: 1em 1.1em;
   overflow: auto;
+  /* layout-center は .slide-body に text-align:center を掛ける。p/ul/ol/blockquote/table は
+     個別に text-align:left へ戻しているが pre が抜けており、コードが中央揃えで
+     崩れて見えていた(tech-lt p5 で確認)。コードは常に左揃えを維持する。 */
+  text-align: left;
 }
 
 .slide pre code {
@@ -952,6 +961,10 @@ body {
   color: var(--fg);
   background: color-mix(in srgb, var(--accent) 6%, transparent);
   border-radius: 0 var(--r-md, 8px) var(--r-md, 8px) 0;
+  /* h1〜h3・quote-text と同じ和文禁則。無いと「ヒーロ/ーカット」「ドロ/ップ」のように
+     長音符・促音が行頭に来てしまう(product の画像案内コールアウト等で確認)。 */
+  word-break: auto-phrase;
+  line-break: strict;
 }
 
 /* 表は「デザインされた図表」として扱う。角丸＋ハイラインの枠に控えめな elevation を重ね、
@@ -1564,6 +1577,12 @@ body {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  /* 内容が短いと(見出し+数行)、パネルは高さ100%いっぱいに伸びるため天井に張り付いた
+     見た目になり、中央の区切り線+VSバッジだけが全高に伸びて下半分が空虚に見える
+     (tech-lt p7・product p9・lecture p6 で確認)。safe center なら「入るときだけ」
+     縦中央寄せし、内容が多く収まりきらない時は自動的に既定の上詰め(start)へフォール
+     バックする(safe キーワード自体がその安全策)ため、内容が多い場合の挙動は変わらない。 */
+  justify-content: safe center;
   padding: 1cqh 3.2cqw;
   overflow: hidden;
 }
@@ -4116,16 +4135,21 @@ body.faux-full .deck-root {
   --deco-cx: -3%;
   --deco-fade: 270deg;
 }
+/* 本文側(image-left なら右、image-right なら左)は、既定の対角配置と違って上下とも
+   同じ縦(左 or 右)に2本の L 字が並ぶ。下側のブラケットは既定の bottom 4cqh のままだと
+   フッタ(左下)・ページ番号(右下)の文字の高さと直接重なり、横棒がそのまま文字を貫いて
+   見える(business の image-right でフッタと交差して確認)。下側だけ bottom 7cqh へ
+   下げて、フッタ/ページ番号の文字の上をクリアする(上側は見出し等と衝突しないため既定のまま)。 */
 .slide.layout-image-left[data-deco='corner'] {
   background-position:
     right 4cqh top 4cqh, right 4cqh top 4cqh,
-    right 4cqh bottom 4cqh, right 4cqh bottom 4cqh,
+    right 4cqh bottom 7cqh, right 4cqh bottom 7cqh,
     0 0, 0 0;
 }
 .slide.layout-image-right[data-deco='corner'] {
   background-position:
     left 4cqh top 4cqh, left 4cqh top 4cqh,
-    left 4cqh bottom 4cqh, left 4cqh bottom 4cqh,
+    left 4cqh bottom 7cqh, left 4cqh bottom 7cqh,
     0 0, 0 0;
 }
 /* glass のパネルは本文半面に収める。 */
