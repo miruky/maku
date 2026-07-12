@@ -409,6 +409,37 @@ body {
   max-width: 100%;
   height: auto;
 }
+
+/* layout-split に mermaid 図がある場合だけ、列(.columns)をスライドの残り高さいっぱいに
+   広げる(compare/grid には既に同種の height:100% の慣習があるが、split だけ抜けていた)。
+   これが無いと、列の実寸(幅・高さ)がまだ余っていても mermaid は自身の自然な描画pxの
+   ままにしかならず、"仕組み" 図が右上に小さく収まってしまう(text-onlyのsplitはこれまで
+   通りの挙動のまま変えない: :has(.mermaid-block) で限定)。
+   mermaid が付ける inline style="max-width:...px" は !important でなければ勝てない。 */
+.slide.layout-split:has(.mermaid-block) .slide-body {
+  height: 100%;
+}
+.slide.layout-split:has(.mermaid-block) .columns {
+  height: 100%;
+}
+.slide.layout-split:has(.mermaid-block) .col:has(.mermaid-block) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.slide.layout-split:has(.mermaid-block) .col:has(.mermaid-block) .mermaid-block {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+.slide.layout-split:has(.mermaid-block) .col:has(.mermaid-block) .mermaid-block svg {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  object-fit: contain;
+}
+
 /* 描画前/失敗時のフォールバック(生ソース)は等幅で控えめに(成功時は SVG に置換され消える)。 */
 .mermaid-src {
   font-family: var(--mono);
@@ -3229,6 +3260,22 @@ dl.g-keys dd {
   }
   .frag-hidden {
     transform: none;
+  }
+  /* Mermaid(dagre/D3)は要素挿入直後の内部レイアウト計測(getBBox 等)に依存しており、
+     上の全要素一律 transition-duration:0.01ms 化と衝突すると計測タイミングがずれ、
+     実際の図より大きい(空白だらけの)バウンディングボックスで確定してしまう
+     ("mermaid 図が split レイアウトで極小" の実体は、図がこの巨大な空白ごと
+     コンテナ幅いっぱいに拡大されるため、肝心の図形だけが隅に小さく写ること)。
+     mermaid は測定用の一時 SVG を body 直下(.mermaid-block の外)に作ってから
+     結果だけを差し込むため、.mermaid-block 配下限定の除外では間に合わない。
+     SVG自体に演出用のトランジションは無いため、svg 全般を reduced-motion の
+     対象から外して回避する(見た目・a11y への影響なし。QR/数式のsvgも対象外だが
+     どちらも装飾トランジションを持たないため無害)。 */
+  svg,
+  svg * {
+    animation-duration: revert !important;
+    animation-delay: revert !important;
+    transition-duration: revert !important;
   }
 }
 
