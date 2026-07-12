@@ -7,6 +7,11 @@ import {
   DEFAULT_THEME_ID,
   parseHsl,
   contrastRatio,
+  COLOR_FAMILIES,
+  FONT_KEYS,
+  FONT_LABELS,
+  composeThemeId,
+  themeParts,
 } from './themes';
 
 describe('themeOverrides', () => {
@@ -118,5 +123,50 @@ describe('THEMES', () => {
         expect(varContrast(t, key, '--code-bg'), `${t.id} ${key}/code-bg`).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+});
+
+// テーマ選択UIを「色系統・書体・昼夜」の3ファセットに分解して選べるようにするための
+// composeThemeId / themeParts が、実際の THEMES(264件)と過不足なく対応することを担保する。
+describe('composeThemeId / themeParts(テーマ選択の3ファセット分解)', () => {
+  it('COLOR_FAMILIES は44件、id は THEMES 側の色系統と完全一致する', () => {
+    expect(COLOR_FAMILIES.length).toBe(44);
+    const idsFromThemes = new Set(THEMES.map((t) => t.id.split('-')[0]));
+    expect(new Set(COLOR_FAMILIES.map((f) => f.id))).toEqual(idsFromThemes);
+  });
+
+  it('FONT_KEYS は3件で、それぞれに日本語ラベルがある', () => {
+    expect(FONT_KEYS).toEqual(['mincho', 'gothic', 'maru']);
+    for (const k of FONT_KEYS) expect(FONT_LABELS[k]).toBeTruthy();
+  });
+
+  it('composeThemeId は THEMES に実在するIDを組み立てる(44×2×3を全数往復)', () => {
+    for (const f of COLOR_FAMILIES) {
+      for (const dark of [false, true]) {
+        for (const font of FONT_KEYS) {
+          const id = composeThemeId(f.id, dark, font);
+          expect(THEMES.some((t) => t.id === id), id).toBe(true);
+          expect(themeById(id).id).toBe(id);
+        }
+      }
+    }
+  });
+
+  it('themeParts は composeThemeId の逆変換になっている(全264テーマで往復一致)', () => {
+    for (const t of THEMES) {
+      const parts = themeParts(t.id);
+      expect(composeThemeId(parts.familyId, parts.dark, parts.font)).toBe(t.id);
+    }
+  });
+
+  it('themeParts は壊れたIDを既定(藍・昼・明朝)へフォールバックする', () => {
+    expect(themeParts('')).toEqual({ familyId: 'ai', dark: false, font: 'mincho' });
+    expect(themeParts('no-such-theme')).toEqual({ familyId: 'ai', dark: false, font: 'mincho' });
+    expect(themeParts('ai-hiru-madeup')).toEqual({ familyId: 'ai', dark: false, font: 'mincho' });
+    expect(themeParts('unknown-hiru-mincho')).toEqual({ familyId: 'ai', dark: false, font: 'mincho' });
+  });
+
+  it('themeParts(DEFAULT_THEME_ID) は藍・昼・明朝になる', () => {
+    expect(themeParts(DEFAULT_THEME_ID)).toEqual({ familyId: 'ai', dark: false, font: 'mincho' });
   });
 });

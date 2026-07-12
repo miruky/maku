@@ -2582,7 +2582,63 @@ body {
   padding: 1px 6px;
 }
 
-/* テーマギャラリー */
+/* テーマギャラリー: 書体・明暗はボタンで、色系統(44)だけをグリッドで選ぶ。
+   264種類を1枚のグリッドに並べるより、選ぶ軸を分けたほうが見通しがよい。 */
+.theme-facets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-5);
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--ui-line);
+  flex: none;
+}
+
+.facet-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.facet-label {
+  flex: none;
+  font-size: var(--ts-kicker);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--ui-soft);
+}
+
+.facet-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.facet-btn {
+  font: inherit;
+  font-size: var(--ts-sm);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-panel);
+  color: var(--ui-ink);
+  padding: 6px 14px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition:
+    background-color 0.15s var(--ease),
+    border-color 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+
+.facet-btn:hover {
+  border-color: var(--ui-accent);
+}
+
+.facet-btn.on {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-bg);
+  font-weight: 600;
+}
+
+/* テーマギャラリー(色系統グリッド) */
 .theme-grid {
   flex: 1;
   overflow: auto;

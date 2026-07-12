@@ -10,7 +10,7 @@ export interface Theme {
   vars: Record<string, string>;
 }
 
-interface Family {
+export interface Family {
   id: string;
   name: string;
   hue: number;
@@ -248,6 +248,35 @@ export const DEFAULT_THEME_ID = 'ai-hiru-mincho';
 
 export function themeById(id: string): Theme {
   return THEMES.find((t) => t.id === id) ?? THEMES.find((t) => t.id === DEFAULT_THEME_ID) ?? THEMES[0]!;
+}
+
+// ── テーマ選択UI向け: 色系統(44)・書体(3)・昼夜(2)を別々に選べるようにするための分解/合成。──
+export const FONT_KEYS = ['mincho', 'gothic', 'maru'] as const;
+export type FontKey = (typeof FONT_KEYS)[number];
+export const FONT_LABELS: Record<FontKey, string> = {
+  mincho: FONTS.mincho.label,
+  gothic: FONTS.gothic.label,
+  maru: FONTS.maru.label,
+};
+export const COLOR_FAMILIES: Family[] = FAMILIES;
+
+export function composeThemeId(familyId: string, dark: boolean, font: FontKey): string {
+  return `${familyId}-${dark ? 'yoru' : 'hiru'}-${font}`;
+}
+
+export interface ThemeParts {
+  familyId: string;
+  dark: boolean;
+  font: FontKey;
+}
+
+// テーマIDを色系統/昼夜/書体に分解する。壊れたID・古いブックマーク等は既定へフォールバック。
+export function themeParts(id: string): ThemeParts {
+  const m = /^(.+)-(hiru|yoru)-(mincho|gothic|maru)$/.exec(id);
+  if (!m || !FAMILIES.some((f) => f.id === m[1])) {
+    return { familyId: 'ai', dark: false, font: 'mincho' };
+  }
+  return { familyId: m[1]!, dark: m[2] === 'yoru', font: m[3] as FontKey };
 }
 
 export function parseHsl(value: string): [number, number, number] {

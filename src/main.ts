@@ -40,9 +40,14 @@ import { buildLlmPrompt, llmPromptFilename, TEMPLATES } from './templates';
 import {
   applyTheme,
   BRAND_VAR_NAMES,
+  COLOR_FAMILIES,
+  composeThemeId,
   DEFAULT_THEME_ID,
+  FONT_KEYS,
+  FONT_LABELS,
   themeById,
   themeOverrides,
+  themeParts,
   THEMES,
 } from './themes';
 
@@ -277,12 +282,22 @@ app.innerHTML = `
     <div class="overlay-head">
       <div class="head-titles">
         <span class="kicker">Theme</span>
-        <span class="head-title">テーマ<span class="head-sub">${THEMES.length}種類</span></span>
+        <span class="head-title">テーマ<span class="head-sub">色44 × 書体3 × 明暗2(全${THEMES.length}種類)</span></span>
       </div>
-      <input id="theme-search" type="search" placeholder="色名で絞り込み" aria-label="テーマ検索" />
+      <input id="theme-search" type="search" placeholder="色名で絞り込み" aria-label="色系統を検索" />
       <button class="mini" data-close="theme-modal">閉じる</button>
     </div>
     <div class="deco-row" id="deco-row" role="group" aria-label="背景装飾"></div>
+    <div class="theme-facets">
+      <div class="facet-row">
+        <span class="facet-label">書体</span>
+        <div class="facet-btns" id="font-facet" role="group" aria-label="書体"></div>
+      </div>
+      <div class="facet-row">
+        <span class="facet-label">明暗</span>
+        <div class="facet-btns" id="mode-facet" role="group" aria-label="昼夜"></div>
+      </div>
+    </div>
     <div class="theme-grid" id="theme-grid"></div>
   </div>
 
@@ -422,7 +437,7 @@ theme: ai-hiru-mincho
 
         <section class="g-sec" id="g-theme">
           <h3>テーマ</h3>
-          <p><b>T</b> キー、またはツールバーのテーマボタンで <b>264種類</b>から選べます(色名で検索可)。選んだテーマはURLに乗るので、リンクを共有すれば同じ見た目で開けます。本文・リンク・小見出しの配色は全テーマで <b>WCAG AA</b>(コントラスト比4.5以上)を満たします。</p>
+          <p><b>T</b> キー、またはツールバーのテーマボタンでテーマを選べます。<b>書体</b>(明朝・ゴシック・丸ゴ)と<b>明暗</b>(昼・夜)はボタンで選び、<b>色</b>(44系統。色名で検索可)だけをグリッドから選ぶので、全<b>264種類</b>を見渡しやすくしています。選んだテーマはURLに乗るので、リンクを共有すれば同じ見た目で開けます。本文・リンク・小見出しの配色は全テーマで <b>WCAG AA</b>(コントラスト比4.5以上)を満たします。</p>
           <p><b>背景装飾(deco)</b> … テーマ選択の上の「背景装飾」チップで、全スライドに飾り(16種類)を敷けます。色はテーマに追従し、書き出し(PDF / PPTX / PNG)にもそのまま乗ります。記法では frontmatter に <code>deco: aurora</code>、スライド個別には <code>&lt;!-- deco: … --&gt;</code>。</p>
           <p class="g-note">値: none / aurora / mesh / dots / grid / stripes / wave / seigaiha / paper / glass / corner / ribbon / rings / blocks / spotlight / frame / gradient</p>
         </section>
@@ -2883,28 +2898,85 @@ function buildOverview(): void {
 }
 
 // ── テーマギャラリー ──
-function buildThemeGrid(filter = ''): void {
+// 264種類を1枚のグリッドに並べると選びにくいため、「書体」「明暗」はボタンで、
+// 「色系統(44)」だけをグリッドで選ぶ。3つの選択を合成して最終的なテーマIDにする
+// (色検索は色系統名で絞り込む)。
+function buildFontFacet(): void {
+  const wrap = $('font-facet');
+  wrap.innerHTML = '';
+  const { font: curFont } = themeParts(currentTheme.id);
+  for (const key of FONT_KEYS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'facet-btn' + (key === curFont ? ' on' : '');
+    btn.setAttribute('aria-pressed', String(key === curFont));
+    btn.textContent = FONT_LABELS[key];
+    btn.addEventListener('click', () => {
+      const { familyId, dark } = themeParts(currentTheme.id);
+      setTheme(composeThemeId(familyId, dark, key));
+      buildFontFacet();
+      buildColorGrid($<HTMLInputElement>('theme-search').value);
+    });
+    wrap.appendChild(btn);
+  }
+}
+
+function buildModeFacet(): void {
+  const wrap = $('mode-facet');
+  wrap.innerHTML = '';
+  const { dark: curDark } = themeParts(currentTheme.id);
+  const options: Array<{ dark: boolean; label: string }> = [
+    { dark: false, label: '昼' },
+    { dark: true, label: '夜' },
+  ];
+  for (const { dark, label } of options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'facet-btn' + (dark === curDark ? ' on' : '');
+    btn.setAttribute('aria-pressed', String(dark === curDark));
+    btn.textContent = label;
+    btn.addEventListener('click', () => {
+      const { familyId, font } = themeParts(currentTheme.id);
+      setTheme(composeThemeId(familyId, dark, font));
+      buildModeFacet();
+      buildColorGrid($<HTMLInputElement>('theme-search').value);
+    });
+    wrap.appendChild(btn);
+  }
+}
+
+function buildColorGrid(filter = ''): void {
   const grid = $('theme-grid');
   grid.innerHTML = '';
   const q = filter.trim();
-  for (const t of THEMES) {
-    if (q && !t.name.includes(q) && !t.id.includes(q)) continue;
+  const { familyId: curFamily, dark, font } = themeParts(currentTheme.id);
+  for (const f of COLOR_FAMILIES) {
+    if (q && !f.name.includes(q) && !f.id.includes(q)) continue;
+    const id = composeThemeId(f.id, dark, font);
+    const t = themeById(id);
     const cell = document.createElement('button');
-    cell.className = 'th-cell' + (t.id === currentTheme.id ? ' on' : '');
+    cell.type = 'button';
+    cell.className = 'th-cell' + (f.id === curFamily ? ' on' : '');
     cell.style.setProperty('--c-bg', t.vars['--bg']!);
     cell.style.setProperty('--c-fg', t.vars['--fg']!);
     cell.style.setProperty('--c-accent', t.vars['--accent']!);
     cell.style.setProperty('--c-rule', t.vars['--rule']!);
-    cell.innerHTML = `<span class="th-prev"><span class="th-aa">Aa</span><span class="th-dot"></span></span><span class="th-name">${t.name}</span>`;
+    cell.innerHTML = `<span class="th-prev"><span class="th-aa">Aa</span><span class="th-dot"></span></span><span class="th-name">${f.name}</span>`;
     cell.addEventListener('click', () => {
-      setTheme(t.id);
-      buildThemeGrid(q);
+      setTheme(id);
+      buildColorGrid(q);
     });
     grid.appendChild(cell);
   }
 }
+
+function buildThemeGrid(filter = ''): void {
+  buildFontFacet();
+  buildModeFacet();
+  buildColorGrid(filter);
+}
 $<HTMLInputElement>('theme-search').addEventListener('input', (e) =>
-  buildThemeGrid((e.target as HTMLInputElement).value),
+  buildColorGrid((e.target as HTMLInputElement).value),
 );
 
 // ── 背景装飾(deco)ピッカー ──
